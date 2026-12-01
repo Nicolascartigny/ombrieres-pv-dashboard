@@ -367,4 +367,142 @@ prod_mensuelle["MWh"] = prod_mensuelle["kwh_produits"] / 1000
 prod_mensuelle["Mois"] = prod_mensuelle["mois_idx"].apply(lambda x: MOIS[x - 1])
 prod_mensuelle["label_visuel"] = prod_mensuelle["MWh"].apply(lambda x: f"{x:,.1f}".replace(".", ","))
 
-fig
+fig_prod = px.bar(
+    prod_mensuelle, 
+    x="Mois", 
+    y="MWh", 
+    color="site", 
+    text="label_visuel",
+    category_orders={"Mois": MOIS, "site": ordre_sites},
+    color_discrete_map=COULEURS,
+    labels={"MWh": "Production (MWh)", "Mois": ""}
+)
+
+fig_prod.update_traces(
+    texttemplate='<b>%{text}</b>', 
+    textposition='inside', 
+    insidetextanchor='middle',
+    textfont_color='white'
+)
+
+afficher_legende = (site_choisi == "Tous les sites")
+fig_prod.update_layout(showlegend=afficher_legende, margin=dict(t=30, b=10))
+st.plotly_chart(fig_prod, width="stretch")
+
+total_prod_mwh = dfy["kwh_produits"].sum() / 1000
+total_str = f"{total_prod_mwh:,.1f} MWh".replace(",", "X").replace(".", ",").replace("X", " ")
+
+titre_total = "⚡ Production totale cumulée"
+if site_choisi != "Tous les sites":
+    titre_total += f" - {site_choisi}"
+
+st.metric(label=titre_total, value=total_str)
+
+st.divider()
+
+# ---------------------------------------------------------------- 4. Graphique : Rémunération du mois en cours
+st.subheader("💶 Rémunération du mois en cours")
+
+# Filtrage dynamique pour ne garder que le mois actuel
+now_paris = pd.Timestamp.now(tz=TZ)
+df_mois = dfy[(dfy["date"].dt.month == now_paris.month) & (dfy["date"].dt.year == now_paris.year)]
+
+if df_mois.empty:
+    st.info("Aucune donnée de production disponible pour le mois en cours.")
+else:
+    df_rem_mois = df_mois.groupby("site", as_index=False)["kwh_produits"].sum()
+    df_rem_mois["MWh"] = pd.to_numeric(df_rem_mois["kwh_produits"], errors="coerce").fillna(0) / 1000
+
+    TARIFS = {
+        "Les Minières (MSE)": 95.0,
+        "Mauges Communauté (MC)": 95.0,
+        "La Loge (BEM)": 95.0,
+        "Complexe Sportif (SEV)": 91.2,
+        "Déchèterie St Germain": 95.0
+    }
+    df_rem_mois["Tarif (€/MWh)"] = pd.to_numeric(
+        df_rem_mois["site"].map(lambda s: TARIFS.get(s, 95.0)), errors="coerce"
+    ).fillna(0)
+    df_rem_mois["Revenus (€)"] = df_rem_mois["MWh"] * df_rem_mois["Tarif (€/MWh)"]
+
+    df_rem_mois["label_visuel"] = df_rem_mois["Revenus (€)"].apply(lambda x: f"{x:,.0f} €".replace(",", " "))
+
+    fig_rem_mois = px.bar(
+        df_rem_mois, 
+        x="site", 
+        y="Revenus (€)", 
+        color="site", 
+        text="label_visuel",
+        category_orders={"site": ordre_sites},
+        color_discrete_map=COULEURS,
+        labels={"Revenus (€)": "Revenus du mois (€)", "site": ""}
+    )
+
+    fig_rem_mois.update_traces(
+        texttemplate='<b>%{text}</b>', 
+        textposition='inside', 
+        insidetextanchor='middle',
+        textfont_color='white'
+    )
+    fig_rem_mois.update_layout(showlegend=False, margin=dict(t=30, b=10))
+    st.plotly_chart(fig_rem_mois, width="stretch")
+
+st.divider()
+
+# ---------------------------------------------------------------- 5. Graphique : Rémunération mensuelle et cumulée
+st.subheader("💶 Rémunération mensuelle et totale depuis le début de l'année")
+
+df_rem = dfy.copy()
+df_rem["mois_idx"] = df_rem["date"].dt.month
+
+df_rem_mensuel = df_rem.groupby(["mois_idx", "site"], as_index=False)["kwh_produits"].sum()
+df_rem_mensuel["MWh"] = df_rem_mensuel["kwh_produits"] / 1000
+
+TARIFS = {
+    "Les Minières (MSE)": 95.0,
+    "Mauges Communauté (MC)": 95.0,
+    "La Loge (BEM)": 95.0,
+    "Complexe Sportif (SEV)": 91.2,
+    "Déchèterie St Germain": 95.0
+}
+df_rem_mensuel["Tarif (€/MWh)"] = df_rem_mensuel["site"].map(lambda s: TARIFS.get(s, 95.0))
+df_rem_mensuel["Revenus (€)"] = df_rem_mensuel["MWh"] * df_rem_mensuel["Tarif (€/MWh)"]
+df_rem_mensuel["Mois"] = df_rem_mensuel["mois_idx"].apply(lambda x: MOIS[x - 1])
+df_rem_mensuel["label_visuel"] = df_rem_mensuel["Revenus (€)"].apply(lambda x: f"{x:,.0f} €".replace(",", " "))
+
+fig_rem_mensuel = px.bar(
+    df_rem_mensuel, 
+    x="Mois", 
+    y="Revenus (€)", 
+    color="site", 
+    text="label_visuel",
+    category_orders={"Mois": MOIS, "site": ordre_sites},
+    color_discrete_map=COULEURS,
+    labels={"Revenus (€)": "Revenus générés (€)", "Mois": ""}
+)
+
+fig_rem_mensuel.update_traces(
+    texttemplate='<b>%{text}</b>', 
+    textposition='inside', 
+    insidetextanchor='middle',
+    textfont_color='white'
+)
+
+afficher_legende = (site_choisi == "Tous les sites")
+fig_rem_mensuel.update_layout(showlegend=afficher_legende, margin=dict(t=30, b=10))
+st.plotly_chart(fig_rem_mensuel, width="stretch")
+
+total_revenus = df_rem_mensuel["Revenus (€)"].sum()
+titre_total_rev = "💰 Total généré depuis le début de l'année"
+if site_choisi != "Tous les sites":
+    titre_total_rev += f" - {site_choisi}"
+
+st.metric(label=titre_total_rev, value=f"{total_revenus:,.0f} €".replace(",", " "))
+
+st.divider()
+
+# ---------------------------------------------------------------- Tableau des données
+with st.expander("Données journalières récentes"):
+    recent = dfy.sort_values(["date", "site"], ascending=[False, True])
+    st.dataframe(recent[["date", "site", "kwh_produits", "ratio_kwh_kwc", "source"]].head(120),
+                 width="stretch", hide_index=True)
