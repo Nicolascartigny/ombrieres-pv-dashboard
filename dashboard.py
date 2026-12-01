@@ -425,43 +425,41 @@ df_mois = dfy[(dfy["date"].dt.month == mois_actuel) & (dfy["date"].dt.year == an
 if df_rem_mois.empty:
     st.info("Aucune donnée de production disponible pour le mois en cours.")
 else:
+    # Application des tarifs
+    TARIFS = {
+        "Les Minières (MSE)": 95.0,
+        "Mauges Communauté (MC)": 95.0,
+        "La Loge (BEM)": 95.0,
+        "Complexe Sportif (SEV)": 91.2,
+        "Déchèterie St Germain": 95.0
+    }
+    df_rem_mois["Tarif (€/MWh)"] = df_rem_mois["site"].map(lambda s: TARIFS.get(s, 95.0))
     df_rem_mois["MWh"] = pd.to_numeric(df_rem_mois["MWh"], errors="coerce").fillna(0)
     df_rem_mois["Tarif (€/MWh)"] = pd.to_numeric(df_rem_mois["Tarif (€/MWh)"], errors="coerce").fillna(0)
     df_rem_mois["Revenus (€)"] = df_rem_mois["MWh"] * df_rem_mois["Tarif (€/MWh)"]
 
-# Application des tarifs 
-TARIFS = {
-    "Les Minières (MSE)": 95.0,
-    "Mauges Communauté (MC)": 95.0,
-    "La Loge (BEM)": 95.0,
-    "Complexe Sportif (SEV)": 91.2,
-    "Déchèterie St Germain": 95.0
-}
-df_rem_mois["Tarif (€/MWh)"] = df_rem_mois["site"].map(lambda s: TARIFS.get(s, 95.0))
-df_rem_mois["Revenus (€)"] = df_rem_mois["MWh"] * df_rem_mois["Tarif (€/MWh)"]
+    # Formatage visuel (ex: "450 €")
+    df_rem_mois["label_visuel"] = df_rem_mois["Revenus (€)"].apply(lambda x: f"{x:,.0f} €".replace(",", " "))
 
-# Formatage visuel (ex: "450 €")
-df_rem_mois["label_visuel"] = df_rem_mois["Revenus (€)"].apply(lambda x: f"{x:,.0f} €".replace(",", " "))
+    fig_rem_mois = px.bar(
+        df_rem_mois, 
+        x="site", 
+        y="Revenus (€)", 
+        color="site", 
+        text="label_visuel",
+        category_orders={"site": ordre_sites},
+        color_discrete_map=COULEURS,
+        labels={"Revenus (€)": "Revenus du mois (€)", "site": ""}
+    )
 
-fig_rem_mois = px.bar(
-    df_rem_mois, 
-    x="site", 
-    y="Revenus (€)", 
-    color="site", 
-    text="label_visuel",
-    category_orders={"site": ordre_sites},
-    color_discrete_map=COULEURS,
-    labels={"Revenus (€)": "Revenus du mois (€)", "site": ""}
-)
-
-fig_rem_mois.update_traces(
-    texttemplate='<b>%{text}</b>', 
-    textposition='inside', 
-    insidetextanchor='middle',
-    textfont_color='white'
-)
-fig_rem_mois.update_layout(showlegend=False, margin=dict(t=30, b=10))
-st.plotly_chart(fig_rem_mois, width="stretch")
+    fig_rem_mois.update_traces(
+        texttemplate='<b>%{text}</b>', 
+        textposition='inside', 
+        insidetextanchor='middle',
+        textfont_color='white'
+    )
+    fig_rem_mois.update_layout(showlegend=False, margin=dict(t=30, b=10))
+    st.plotly_chart(fig_rem_mois, width="stretch")
 
 st.divider()
 
