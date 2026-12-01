@@ -22,19 +22,26 @@ jobs:
           pip install playwright
           playwright install chromium
 
-      - name: Ouvrir le dashboard
+      - name: Réveiller le dashboard
         run: |
           python -c "
           from playwright.sync_api import sync_playwright
           with sync_playwright() as p:
               browser = p.chromium.launch()
               page = browser.new_page()
-              page.goto('https://dashboardpy-ag7bwgcxxjxvuchvgecvqz.streamlit.app/', wait_until='networkidle')
-              btn = page.get_by_role('button', name='Yes, get this app back up!')
-              if btn.is_visible():
+              page.goto('https://dashboardpy-ag7bwgcxxjxvuchvgecvqz.streamlit.app/', wait_until='domcontentloaded', timeout=60000)
+              try:
+                  btn = page.get_by_role('button', name='Yes, get this app back up!')
+                  btn.wait_for(state='visible', timeout=15000)
+                  print('Bouton de réveil détecté, clic en cours...')
                   btn.click()
-                  page.wait_for_timeout(15000)
-              else:
-                  page.wait_for_timeout(10000)
+              except Exception:
+                  print('Pas de bouton de réveil.')
+              try:
+                  page.wait_for_selector('text=Suivi & performance', timeout=120000)
+                  print('SUCCÈS : Le dashboard est complètement chargé et prêt.')
+              except Exception:
+                  print('ATTENTION : Le titre n est pas apparu dans les 2 minutes.')
+              page.wait_for_timeout(5000)
               browser.close()
           "
