@@ -196,10 +196,10 @@ with st.sidebar:
     choix_radio = st.radio(
         label="Sélection du site",
         options=liste_sites_affiches,
-        label_visibility="collapsed" # Cache le petit texte gris au-dessus pour faire plus propre
+        label_visibility="collapsed"
     )
     
-    # On "traduit" le choix stylisé pour que ton filtre de données fonctionne toujours parfaitement
+    # Traduction du choix stylisé pour le filtre de données
     if choix_radio == "🌍 Vue globale (Tous les sites)":
         site_choisi = "Tous les sites"
     else:
@@ -207,17 +207,15 @@ with st.sidebar:
         
     st.divider()
     
-    # Un bouton de rafraîchissement large et mis en valeur
+    # Bouton de rafraîchissement
     if st.button("🔄 Rafraîchir les données API", use_container_width=True, type="primary"):
         st.cache_data.clear()
         st.rerun()
 
-# --- FILTRAGE DYNAMIQUE (LE COEUR DE LA FONCTIONNALITÉ) ---
-# Si un site précis est cliqué, on ampute tout le reste de la base de données
+# --- FILTRAGE DYNAMIQUE ---
 if site_choisi != "Tous les sites":
     df = df[df["site"] == site_choisi]
 
-# Tout le reste du code s'adapte maintenant à la sélection (globale ou site unique)
 dfy = df[df["date"].dt.year == annee]
 sites_actifs = dfy["site"].unique()
 objectif_annuel_mwh = sum(OBJECTIFS_PAR_SITE.get(site, 0) for site in sites_actifs)
@@ -226,7 +224,6 @@ OBJECTIF_ANNUEL_KWH = objectif_annuel_mwh * 1000
 # --- CALCUL DE L'ORDRE DYNAMIQUE DES SITES ---
 df_ytd_global = dfy.groupby("site", as_index=False)["kwh_produits"].sum().sort_values("kwh_produits", ascending=False)
 ordre_sites = df_ytd_global["site"].tolist()
-# ------------------------------------------------------------------------------------
 
 if (dfy["source"] == "mock").any():
     st.info("Données de démonstration (mode MOCK) : renseignez les identifiants FusionSolar pour les données réelles.")
@@ -238,7 +235,6 @@ dernier_jour = dfy["date"].max()
 jour_df = dfy[dfy["date"] == dernier_jour]
 prod_jour = jour_df["kwh_produits"].sum()
 
-# Hier
 jour_prec = dernier_jour - pd.Timedelta(days=1)
 prod_jour_prec = df[df["date"] == jour_prec]["kwh_produits"].sum()
 delta_jour = prod_jour - prod_jour_prec if prod_jour_prec > 0 else 0
@@ -273,7 +269,8 @@ TARIFS_KPI = {
 }
 
 def calc_rev(d):
-    if d.empty: return 0
+    if d.empty:
+        return 0
     g = d.groupby("site")["kwh_produits"].sum().reset_index()
     return ((g["kwh_produits"] / 1000) * g["site"].map(lambda s: TARIFS_KPI.get(s, 95.0))).sum()
 
@@ -282,11 +279,11 @@ rev_mois_prec = calc_rev(df_mois_prec)
 delta_rev = rev_mois - rev_mois_prec if rev_mois_prec > 0 else 0
 
 # --- 5. Taux de réalisation ---
-taux = total_annee / OBJECTIF_ANNUEL_KWH
+taux = total_annee / OBJECTIF_ANNUEL_KWH if OBJECTIF_ANNUEL_KWH > 0 else 0
 
-# Fonction pour formater proprement les écarts avec le signe - préservé pour Streamlit
 def fmt_delta(val, unit, dec=0):
-    if val == 0: return None
+    if val == 0:
+        return None
     s = f"{val:,.{dec}f}".replace(",", "X").replace(".", ",").replace("X", " ")
     return f"{s} {unit}"
 
@@ -321,6 +318,7 @@ else:
     st.success("✅ **État du parc :** Tous les onduleurs et centrales fonctionnent normalement (aucun défaut actif).")
 
 st.divider()
+
 # ---------------------------------------------------------------- 1. Graphique en Direct
 st.subheader("⚡ Puissance en direct (Aujourd'hui)")
 
@@ -328,12 +326,9 @@ with st.spinner("Récupération des données en temps réel depuis FusionSolar..
     df_direct, direct_err = get_courbe_horaire(date.today())
 
 if df_direct is not None and not df_direct.empty:
-    
-    # NOUVEAU : On masque les autres courbes si un site est sélectionné
     if site_choisi != "Tous les sites":
         df_direct = df_direct[df_direct["site"] == site_choisi]
 
-    # On vérifie qu'il reste bien des données après le filtre
     if not df_direct.empty:
         fig_direct = px.line(
             df_direct,
@@ -360,171 +355,16 @@ else:
     st.info(f"Les données horaires en direct sont indisponibles pour le moment. {msg}")
 
 st.divider()
+
 # ---------------------------------------------------------------- 2. Graphique : Production mensuelle
 st.subheader("⚡ Production mensuelle et cumulée")
 
-# On copie et on extrait le mois pour le regroupement
 df_mensuel = dfy.copy()
 df_mensuel["mois_idx"] = df_mensuel["date"].dt.month
 
-# Regroupement par mois et par site (pour garder la bonne couleur)
 prod_mensuelle = df_mensuel.groupby(["mois_idx", "site"], as_index=False)["kwh_produits"].sum()
 prod_mensuelle["MWh"] = prod_mensuelle["kwh_produits"] / 1000
-
-# Création du nom du mois à partir de la variable globale MOIS (attention au décalage d'index)
 prod_mensuelle["Mois"] = prod_mensuelle["mois_idx"].apply(lambda x: MOIS[x - 1])
-
-# Formatage visuel (ex: "5,2") : on enlève le texte "MWh" dans les barres pour ne pas surcharger le graphique
 prod_mensuelle["label_visuel"] = prod_mensuelle["MWh"].apply(lambda x: f"{x:,.1f}".replace(".", ","))
 
-fig_prod = px.bar(
-    prod_mensuelle, 
-    x="Mois", 
-    y="MWh", 
-    color="site", 
-    text="label_visuel",
-    category_orders={"Mois": MOIS, "site": ordre_sites},
-    color_discrete_map=COULEURS,
-    labels={"MWh": "Production (MWh)", "Mois": ""}
-)
-
-fig_prod.update_traces(
-    texttemplate='<b>%{text}</b>', 
-    textposition='inside', 
-    insidetextanchor='middle',
-    textfont_color='white'
-)
-
-# On masque la légende si un seul site est sélectionné (car c'est déjà évident)
-afficher_legende = (site_choisi == "Tous les sites")
-fig_prod.update_layout(showlegend=afficher_legende, margin=dict(t=30, b=10))
-st.plotly_chart(fig_prod, width="stretch")
-
-# --- Affichage du total en dessous ---
-total_prod_mwh = dfy["kwh_produits"].sum() / 1000
-total_str = f"{total_prod_mwh:,.1f} MWh".replace(",", "X").replace(".", ",").replace("X", " ")
-
-# On adapte le titre de l'encart selon le filtre choisi
-titre_total = "⚡ Production totale cumulée"
-if site_choisi != "Tous les sites":
-    titre_total += f" - {site_choisi}"
-
-st.metric(label=titre_total, value=total_str)
-
-st.divider()
-
-# ---------------------------------------------------------------- 4. Graphique : Rémunération du mois en cours
-st.subheader("💶 Rémunération du mois en cours")
-
-# Filtrage dynamique pour ne garder que le mois actuel
-mois_actuel = pd.Timestamp.now().month
-annee_actuelle = pd.Timestamp.now().year
-df_mois = dfy[(dfy["date"].dt.month == mois_actuel) & (dfy["date"].dt.year == annee_actuelle)]
-
-# Calcul des revenus pour ce mois précis
-if df_rem_mois.empty:
-    st.info("Aucune donnée de production disponible pour le mois en cours.")
-else:
-    # Application des tarifs
-    TARIFS = {
-        "Les Minières (MSE)": 95.0,
-        "Mauges Communauté (MC)": 95.0,
-        "La Loge (BEM)": 95.0,
-        "Complexe Sportif (SEV)": 91.2,
-        "Déchèterie St Germain": 95.0
-    }
-    df_rem_mois["Tarif (€/MWh)"] = df_rem_mois["site"].map(lambda s: TARIFS.get(s, 95.0))
-    df_rem_mois["MWh"] = pd.to_numeric(df_rem_mois["MWh"], errors="coerce").fillna(0)
-    df_rem_mois["Tarif (€/MWh)"] = pd.to_numeric(df_rem_mois["Tarif (€/MWh)"], errors="coerce").fillna(0)
-    df_rem_mois["Revenus (€)"] = df_rem_mois["MWh"] * df_rem_mois["Tarif (€/MWh)"]
-
-    # Formatage visuel (ex: "450 €")
-    df_rem_mois["label_visuel"] = df_rem_mois["Revenus (€)"].apply(lambda x: f"{x:,.0f} €".replace(",", " "))
-
-    fig_rem_mois = px.bar(
-        df_rem_mois, 
-        x="site", 
-        y="Revenus (€)", 
-        color="site", 
-        text="label_visuel",
-        category_orders={"site": ordre_sites},
-        color_discrete_map=COULEURS,
-        labels={"Revenus (€)": "Revenus du mois (€)", "site": ""}
-    )
-
-    fig_rem_mois.update_traces(
-        texttemplate='<b>%{text}</b>', 
-        textposition='inside', 
-        insidetextanchor='middle',
-        textfont_color='white'
-    )
-    fig_rem_mois.update_layout(showlegend=False, margin=dict(t=30, b=10))
-    st.plotly_chart(fig_rem_mois, width="stretch")
-
-st.divider()
-
-# ---------------------------------------------------------------- 5. Graphique : Rémunération mensuelle et cumulée
-st.subheader("💶 Rémunération mensuelle et totale depuis le début de l'année")
-
-# Regroupement par mois et par site
-df_rem = dfy.copy()
-df_rem["mois_idx"] = df_rem["date"].dt.month
-
-df_rem_mensuel = df_rem.groupby(["mois_idx", "site"], as_index=False)["kwh_produits"].sum()
-df_rem_mensuel["MWh"] = df_rem_mensuel["kwh_produits"] / 1000
-
-# Application des tarifs
-TARIFS = {
-    "Les Minières (MSE)": 95.0,
-    "Mauges Communauté (MC)": 95.0,
-    "La Loge (BEM)": 95.0,
-    "Complexe Sportif (SEV)": 91.2,
-    "Déchèterie St Germain": 95.0
-}
-df_rem_mensuel["Tarif (€/MWh)"] = df_rem_mensuel["site"].map(lambda s: TARIFS.get(s, 95.0))
-df_rem_mensuel["Revenus (€)"] = df_rem_mensuel["MWh"] * df_rem_mensuel["Tarif (€/MWh)"]
-
-# Création du nom du mois à partir de la liste MOIS
-df_rem_mensuel["Mois"] = df_rem_mensuel["mois_idx"].apply(lambda x: MOIS[x - 1])
-
-# Formatage visuel (ex: "1 250 €") pour l'intérieur des barres
-df_rem_mensuel["label_visuel"] = df_rem_mensuel["Revenus (€)"].apply(lambda x: f"{x:,.0f} €".replace(",", " "))
-
-fig_rem_mensuel = px.bar(
-    df_rem_mensuel, 
-    x="Mois", 
-    y="Revenus (€)", 
-    color="site", 
-    text="label_visuel",
-    category_orders={"Mois": MOIS, "site": ordre_sites},
-    color_discrete_map=COULEURS,
-    labels={"Revenus (€)": "Revenus générés (€)", "Mois": ""}
-)
-
-fig_rem_mensuel.update_traces(
-    texttemplate='<b>%{text}</b>', 
-    textposition='inside', 
-    insidetextanchor='middle',
-    textfont_color='white'
-)
-
-# On masque la légende si un seul site est sélectionné
-afficher_legende = (site_choisi == "Tous les sites")
-fig_rem_mensuel.update_layout(showlegend=afficher_legende, margin=dict(t=30, b=10))
-st.plotly_chart(fig_rem_mensuel, width="stretch")
-
-# Calcul et affichage du total global en dessous
-total_revenus = df_rem_mensuel["Revenus (€)"].sum()
-titre_total_rev = "💰 Total généré depuis le début de l'année"
-if site_choisi != "Tous les sites":
-    titre_total_rev += f" - {site_choisi}"
-
-st.metric(label=titre_total_rev, value=f"{total_revenus:,.0f} €".replace(",", " "))
-
-st.divider()
-
-# ---------------------------------------------------------------- Tableau des données
-with st.expander("Données journalières récentes"):
-    recent = dfy.sort_values(["date", "site"], ascending=[False, True])
-    st.dataframe(recent[["date", "site", "kwh_produits", "ratio_kwh_kwc", "source"]].head(120),
-                 width="stretch", hide_index=True)
+fig
