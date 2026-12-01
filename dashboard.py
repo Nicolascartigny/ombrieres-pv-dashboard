@@ -422,8 +422,12 @@ annee_actuelle = pd.Timestamp.now().year
 df_mois = dfy[(dfy["date"].dt.month == mois_actuel) & (dfy["date"].dt.year == annee_actuelle)]
 
 # Calcul des revenus pour ce mois précis
-df_rem_mois = df_mois.groupby("site", as_index=False)["kwh_produits"].sum()
-df_rem_mois["MWh"] = df_rem_mois["kwh_produits"] / 1000
+if df_rem_mois.empty:
+    st.info("Aucune donnée de production disponible pour le mois en cours.")
+else:
+    df_rem_mois["MWh"] = pd.to_numeric(df_rem_mois["MWh"], errors="coerce").fillna(0)
+    df_rem_mois["Tarif (€/MWh)"] = pd.to_numeric(df_rem_mois["Tarif (€/MWh)"], errors="coerce").fillna(0)
+    df_rem_mois["Revenus (€)"] = df_rem_mois["MWh"] * df_rem_mois["Tarif (€/MWh)"]
 
 # Application des tarifs 
 TARIFS = {
