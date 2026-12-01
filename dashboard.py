@@ -400,18 +400,35 @@ st.metric(label=titre_total, value=total_str)
 
 st.divider()
 
-# ---------------------------------------------------------------- 4. Graphique : Rémunération du mois en cours
-st.subheader("💶 Rémunération du mois en cours")
+# ---------------------------------------------------------------- 4. Focus mensuel : Production & Rémunération
+st.subheader("📅 Focus mensuel par site (Production & Rémunération)")
 
-# Filtrage dynamique pour ne garder que le mois actuel
 now_paris = pd.Timestamp.now(tz=TZ)
-df_mois = dfy[(dfy["date"].dt.month == now_paris.month) & (dfy["date"].dt.year == now_paris.year)]
+mois_prec_dt = now_paris.replace(day=1) - pd.Timedelta(days=1)
+
+label_courant = f"Mois en cours ({MOIS[now_paris.month - 1]} {now_paris.year})"
+label_prec = f"Mois précédent ({MOIS[mois_prec_dt.month - 1]} {mois_prec_dt.year})"
+
+choix_mois = st.radio(
+    "Période à afficher :",
+    options=[label_courant, label_prec],
+    horizontal=True,
+    label_visibility="collapsed"
+)
+
+if choix_mois == label_courant:
+    target_month, target_year = now_paris.month, now_paris.year
+else:
+    target_month, target_year = mois_prec_dt.month, mois_prec_dt.year
+
+# On filtre sur df (et non dfy) pour que "Mois précédent" fonctionne aussi en janvier
+df_mois = df[(df["date"].dt.month == target_month) & (df["date"].dt.year == target_year)]
 
 if df_mois.empty:
-    st.info("Aucune donnée de production disponible pour le mois en cours.")
+    st.info(f"Aucune donnée de production disponible pour {MOIS[target_month - 1]} {target_year}.")
 else:
-    df_rem_mois = df_mois.groupby("site", as_index=False)["kwh_produits"].sum()
-    df_rem_mois["MWh"] = pd.to_numeric(df_rem_mois["kwh_produits"], errors="coerce").fillna(0) / 1000
+    df_focus = df_mois.groupby("site", as_index=False)["kwh_produits"].sum()
+    df_focus["MWh"] = pd.to_numeric(df_focus["kwh_produits"], errors="coerce").fillna(0) / 1000
 
     TARIFS = {
         "Les Minières (MSE)": 95.0,
@@ -420,35 +437,59 @@ else:
         "Complexe Sportif (SEV)": 91.2,
         "Déchèterie St Germain": 95.0
     }
-    df_rem_mois["Tarif (€/MWh)"] = pd.to_numeric(
-        df_rem_mois["site"].map(lambda s: TARIFS.get(s, 95.0)), errors="coerce"
+    df_focus["Tarif (€/MWh)"] = pd.to_numeric(
+        df_focus["site"].map(lambda s: TARIFS.get(s, 95.0)), errors="coerce"
     ).fillna(0)
-    df_rem_mois["Revenus (€)"] = df_rem_mois["MWh"] * df_rem_mois["Tarif (€/MWh)"]
+    df_focus["Revenus (€)"] = df_focus["MWh"] * df_focus["Tarif (€/MWh)"]
 
-    df_rem_mois["label_visuel"] = df_rem_mois["Revenus (€)"].apply(lambda x: f"{x:,.0f} €".replace(",", " "))
+    df_focus["label_prod"] = df_focus["MWh"].apply(lambda x: f"{x:,.1f} MWh".replace(",", " ").replace(".", ","))
+    df_focus["label_rev"] = df_focus["Revenus (€)"].apply(lambda x: f"{x:,.0f} €".replace(",", " "))
 
-    fig_rem_mois = px.bar(
-        df_rem_mois, 
-        x="site", 
-        y="Revenus (€)", 
-        color="site", 
-        text="label_visuel",
-        category_orders={"site": ordre_sites},
-        color_discrete_map=COULEURS,
-        labels={"Revenus (€)": "Revenus du mois (€)", "site": ""}
-    )
+    col_prod, col_rev = st.columns(2)
 
-    fig_rem_mois.update_traces(
-        texttemplate='<b>%{text}</b>', 
-        textposition='inside', 
-        insidetextanchor='middle',
-        textfont_color='white'
-    )
-    fig_rem_mois.update_layout(showlegend=False, margin=dict(t=30, b=10))
-    st.plotly_chart(fig_rem_mois, width="stretch")
+    with col_prod:
+        st.markdown(f"**⚡ Production ({MOIS[target_month - 1]} {target_year})**")
+        fig_prod_mois = px.bar(
+            df_focus,
+            x="site",
+            y="MWh",
+            color="site",
+            text="label_prod",
+            category_orders={"site": ordre_sites},
+            color_discrete_map=COULEURS,
+            labels={"MWh": "Production (MWh)", "site": ""}
+        )
+        fig_prod_mois.update_traces(
+            texttemplate='<b>%{text}</b>',
+            textposition='inside',
+            insidetextanchor='middle',
+            textfont_color='white'
+        )
+        fig_prod_mois.update_layout(showlegend=False, margin=dict(t=20, b=10))
+        st.plotly_chart(fig_prod_mois, width="stretch")
+
+    with col_rev:
+        st.markdown(f"**💶 Rémunération ({MOIS[target_month - 1]} {target_year})**")
+        fig_rem_mois = px.bar(
+            df_focus,
+            x="site",
+            y="Revenus (€)",
+            color="site",
+            text="label_rev",
+            category_orders={"site": ordre_sites},
+            color_discrete_map=COULEURS,
+            labels={"Revenus (€)": "Revenus (€)", "site": ""}
+        )
+        fig_rem_mois.update_traces(
+            texttemplate='<b>%{text}</b>',
+            textposition='inside',
+            insidetextanchor='middle',
+            textfont_color='white'
+        )
+        fig_rem_mois.update_layout(showlegend=False, margin=dict(t=20, b=10))
+        st.plotly_chart(fig_rem_mois, width="stretch")
 
 st.divider()
-
 # ---------------------------------------------------------------- 5. Graphique : Rémunération mensuelle et cumulée
 st.subheader("💶 Rémunération mensuelle et totale depuis le début de l'année")
 
