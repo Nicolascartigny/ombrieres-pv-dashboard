@@ -38,7 +38,7 @@ jobs:
               except Exception:
                   print('Pas de bouton de réveil.')
               try:
-                  page.wait_for_selector('text=Suivi & performance', timeout=120000)
+                  page.frame_locator('iframe').first.get_by_text('Suivi & performance').wait_for(timeout=120000)
                   print('SUCCÈS : Le dashboard est complètement chargé et prêt.')
               except Exception:
                   print('ATTENTION : Le titre n est pas apparu dans les 2 minutes.')
