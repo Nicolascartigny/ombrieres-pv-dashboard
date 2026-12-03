@@ -2,10 +2,10 @@ name: Réveil Dashboard Streamlit
 
 on:
   schedule:
-    # 5h23, 7h23 et 15h23 (heure d'hiver) pour compenser les retards de GitHub
-    - cron: '23 4 * * *'
+    # 6h23, 7h23 et 14h23 (heure d'hiver / UTC+1)
+    - cron: '23 5 * * *'
     - cron: '23 6 * * *'
-    - cron: '23 14 * * *'
+    - cron: '23 13 * * *'
   workflow_dispatch:
 
 jobs:
