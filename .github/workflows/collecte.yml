@@ -6,6 +6,9 @@ on:
     - cron: '0 5 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   collecte:
     runs-on: ubuntu-latest
@@ -23,6 +26,7 @@ jobs:
 
       - name: Exécuter la collecte des données FusionSolar
         env:
+          FUSIONSOLAR_URL: https://eu5.fusionsolar.huawei.com
           FUSIONSOLAR_USER: ${{ secrets.FUSIONSOLAR_USER }}
           FUSIONSOLAR_PASSWORD: ${{ secrets.FUSIONSOLAR_PASSWORD }}
         run: python collect_data.py
@@ -35,11 +39,13 @@ jobs:
           git diff --quiet && git diff --staged --quiet || (git commit -m "Mise à jour automatique production PV [skip ci]" && git push)
 
       - name: Installer Playwright
+        if: always()
         run: |
           pip install playwright
           playwright install chromium
 
       - name: Réveiller le dashboard Streamlit
+        if: always()
         run: |
           sleep 25
           python -c "
