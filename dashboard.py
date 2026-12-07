@@ -580,6 +580,30 @@ if site_choisi != "Tous les sites":
 
 st.metric(label=titre_total_rev, value=f"{total_revenus:,.0f} €".replace(",", " "))
 
+if site_choisi == "Tous les sites":
+    cat_par_nom = {s["nom"]: s.get("categorie", "Ombrière") for s in SITES_REF.values()}
+    df_rem_mensuel["Categorie"] = df_rem_mensuel["site"].map(lambda s: cat_par_nom.get(s, "Ombrière"))
+
+    rev_ombrieres = df_rem_mensuel.loc[df_rem_mensuel["Categorie"] == "Ombrière", "Revenus (€)"].sum()
+    rev_toitures = df_rem_mensuel.loc[df_rem_mensuel["Categorie"] == "Toiture", "Revenus (€)"].sum()
+
+    part_omb = (rev_ombrieres / total_revenus * 100) if total_revenus > 0 else 0
+    part_toi = (rev_toitures / total_revenus * 100) if total_revenus > 0 else 0
+
+    col_omb, col_toi = st.columns(2)
+    col_omb.metric(
+        label="⚡ Dont Ombrières",
+        value=f"{rev_ombrieres:,.0f} €".replace(",", " "),
+        delta=f"{fmt(part_omb, 1)} % du total",
+        delta_color="off",
+    )
+    col_toi.metric(
+        label="🏢 Dont Toitures",
+        value=f"{rev_toitures:,.0f} €".replace(",", " "),
+        delta=f"{fmt(part_toi, 1)} % du total",
+        delta_color="off",
+    )
+
 st.divider()
 
 # ---------------------------------------------------------------- Tableau des données
