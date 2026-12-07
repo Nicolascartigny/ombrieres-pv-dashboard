@@ -1,4 +1,5 @@
-"""Tableau de bord Streamlit : suivi des 6 ombrières photovoltaïques Mauges Énergies."""
+"""Tableau de bord Streamlit : suivi des installations photovoltaïques Mauges Énergies."""
+import json
 import os
 import sqlite3
 from contextlib import closing
@@ -11,16 +12,22 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
-from config import (DB_PATH, OBJECTIF_ANNUEL_KWH, PUISSANCE_ANNONCEE_KWC,
-                    SITES_REF, TOTAL_KWC)
-from collect_data import match_site
+from config import (
+    DB_PATH,
+    OBJECTIF_ANNUEL_KWH,
+    PUISSANCE_ANNONCEE_KWC,
+    SITES_REF,
+    SMA_LIVE_PATH,
+    TOTAL_KWC,
+    match_site,
+)
 
 TZ = ZoneInfo("Europe/Paris")
 MOIS = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin",
         "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."]
 COULEURS = dict(zip([s["nom"] for s in SITES_REF.values()], px.colors.qualitative.Set2))
 
-st.set_page_config(page_title="Suivi Ombrières PV", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="Suivi Installations PV", page_icon="⚡", layout="wide")
 
 
 def fmt(x, nd=0):
@@ -44,7 +51,7 @@ def perf_par_site(d):
 
 
 # =====================================================================
-# FONCTIONS DE RÉCUPÉRATION EN DIRECT (API FUSIONSOLAR AUTONOME)
+# FONCTIONS DE RÉCUPÉRATION EN DIRECT (FUSIONSOLAR + SMA)
 # =====================================================================
 FS_USER = st.secrets.get("FUSIONSOLAR_USER", os.getenv("FUSIONSOLAR_USER"))
 FS_PASS = st.secrets.get("FUSIONSOLAR_PASSWORD", os.getenv("FUSIONSOLAR_PASSWORD"))
@@ -78,13 +85,13 @@ def get_courbe_horaire(target_date: date):
             raw_text = login_resp.text[:250].replace('\n', ' ')
             return pd.DataFrame(), f"Le serveur a renvoyé du texte/HTML au lieu de JSON : {raw_text}"
 
-        token = (login_resp.headers.get("xsrf-token") or 
-                 login_resp.headers.get("X-SRX-TOKEN") or 
+        token = (login_resp.headers.get("xsrf-token") or
+                 login_resp.headers.get("X-SRX-TOKEN") or
                  session.cookies.get("XSRF-TOKEN"))
 
         if not login_data.get("success"):
             return pd.DataFrame(), f"Connexion refusée par Huawei. (Retour : {login_data})"
-            
+
         if not token:
             return pd.DataFrame(), f"Login réussi mais jeton introuvable. (En-têtes reçus : {dict(login_resp.headers)})"
 
@@ -146,15 +153,29 @@ def get_courbe_horaire(target_date: date):
 
 @st.cache_data(ttl=300)
 def get_alarmes_actives():
-    """Récupère les alarmes actives sans faire planter l'application."""
-    return []
+    """Vérifie les alertes/défauts actifs sur les centrales (SMA ennexOS)."""
+    alarmes = []
+    if SMA_LIVE_PATH.exists():
+        try:
+            sma_data = json.loads(SMA_LIVE_PATH.read_text(encoding="utf-8"))
+            for site_info in sma_data.get("sites", {}).values():
+                for eq in site_info.get("equipements", []):
+                    if eq.get("etat") not in (307, None):
+                        alarmes.append({
+                            "site": site_info["nom"],
+                            "equipement": eq.get("nom"),
+                            "code": eq.get("etat"),
+                        })
+        except Exception:
+            pass
+    return alarmes
 
 
 # =====================================================================
 # INTERFACE PRINCIPALE
 # =====================================================================
-st.title("⚡ Suivi & performance des ombrières photovoltaïques")
-st.caption(f"Mauges Énergies · 6 sites · {PUISSANCE_ANNONCEE_KWC} kWc")
+st.title("⚡ Suivi & performance des installations photovoltaïques")
+st.caption(f"Mauges Énergies · {len(SITES_REF)} sites · {fmt(TOTAL_KWC)} kWc")
 
 df = load_data()
 if df.empty:
@@ -172,41 +193,42 @@ OBJECTIFS_PAR_SITE = {
     "Complexe Sportif (SEV)": 105,
     "La Jumellière (CEA)": 290,
     "Pôle Santé (ODA)": 198,
+    "CTT Est St-André (SMA)": 95,
     "Déchèterie St Germain": 22.5,
 }
 
 with st.sidebar:
     # Affiche le logo en pleine largeur de la barre latérale
     st.image("logo_mauges.png", use_container_width=True)
-    
+
     st.markdown("### 🎛️ Panneau de contrôle")
-    
+
     annees = sorted(df["date"].dt.year.unique(), reverse=True)
     annee = st.selectbox("📅 Année d'analyse", annees)
-        
+
     st.divider()
-    
+
     st.markdown("### 📍 Périmètre géographique")
-    
+
     # Création d'une liste stylisée avec des emojis pour le menu
     sites_bruts = sorted(df["site"].unique().tolist())
     liste_sites_affiches = ["🌍 Vue globale (Tous les sites)"] + [f"⚡ {s}" for s in sites_bruts]
-    
+
     # Le bouton radio stylisé
     choix_radio = st.radio(
         label="Sélection du site",
         options=liste_sites_affiches,
         label_visibility="collapsed"
     )
-    
+
     # Traduction du choix stylisé pour le filtre de données
     if choix_radio == "🌍 Vue globale (Tous les sites)":
         site_choisi = "Tous les sites"
     else:
         site_choisi = choix_radio.replace("⚡ ", "")
-        
+
     st.divider()
-    
+
     # Bouton de rafraîchissement
     if st.button("🔄 Rafraîchir les données API", use_container_width=True, type="primary"):
         st.cache_data.clear()
@@ -226,7 +248,7 @@ df_ytd_global = dfy.groupby("site", as_index=False)["kwh_produits"].sum().sort_v
 ordre_sites = df_ytd_global["site"].tolist()
 
 if (dfy["source"] == "mock").any():
-    st.info("Données de démonstration (mode MOCK) : renseignez les identifiants FusionSolar pour les données réelles.")
+    st.info("Données de démonstration (mode MOCK) : renseignez les identifiants API pour les données réelles.")
 
 # ---------------------------------------------------------------- KPI & MAINTENANCE
 dernier_jour = dfy["date"].max()
@@ -245,8 +267,8 @@ prod_mois = mois_df["kwh_produits"].sum()
 
 annee_prec_mois = dernier_jour.year if dernier_jour.month > 1 else dernier_jour.year - 1
 mois_prec_idx = dernier_jour.month - 1 if dernier_jour.month > 1 else 12
-df_mois_prec = df[(df["date"].dt.year == annee_prec_mois) & 
-                  (df["date"].dt.month == mois_prec_idx) & 
+df_mois_prec = df[(df["date"].dt.year == annee_prec_mois) &
+                  (df["date"].dt.month == mois_prec_idx) &
                   (df["date"].dt.day <= dernier_jour.day)]
 prod_mois_prec = df_mois_prec["kwh_produits"].sum()
 delta_mois = prod_mois - prod_mois_prec if prod_mois_prec > 0 else 0
@@ -254,7 +276,7 @@ delta_mois = prod_mois - prod_mois_prec if prod_mois_prec > 0 else 0
 # --- 3. Calculs Année (Year-to-Date vs même période année précédente) ---
 total_annee = dfy["kwh_produits"].sum()
 
-df_annee_prec = df[(df["date"].dt.year == dernier_jour.year - 1) & 
+df_annee_prec = df[(df["date"].dt.year == dernier_jour.year - 1) &
                    (df["date"].dt.dayofyear <= dernier_jour.dayofyear)]
 prod_annee_prec = df_annee_prec["kwh_produits"].sum()
 delta_annee = total_annee - prod_annee_prec if prod_annee_prec > 0 else 0
@@ -265,7 +287,7 @@ TARIFS_KPI = {
     "Mauges Communauté (MC)": 95.0,
     "La Loge (BEM)": 95.0,
     "Complexe Sportif (SEV)": 91.2,
-    "Déchèterie St Germain": 95.0
+    "Déchèterie St Germain": 95.0,
 }
 
 def calc_rev(d):
@@ -290,30 +312,31 @@ def fmt_delta(val, unit, dec=0):
 # === Affichage des 5 colonnes ===
 k1, k2, k3, k4, k5 = st.columns(5)
 
-k1.metric(f"Prod. du jour ({dernier_jour:%d/%m})", 
-          f"{fmt(prod_jour)} kWh", 
+k1.metric(f"Prod. du jour ({dernier_jour:%d/%m})",
+          f"{fmt(prod_jour)} kWh",
           fmt_delta(delta_jour, "kWh", 0))
 
-k2.metric(f"Prod. de {MOIS[dernier_jour.month - 1].lower()}", 
-          f"{fmt(prod_mois / 1000, 1)} MWh", 
+k2.metric(f"Prod. de {MOIS[dernier_jour.month - 1].lower()}",
+          f"{fmt(prod_mois / 1000, 1)} MWh",
           fmt_delta(delta_mois / 1000, "MWh", 1))
 
-k3.metric("Prod. de l'année", 
-          f"{fmt(total_annee / 1000, 1)} MWh", 
+k3.metric("Prod. de l'année",
+          f"{fmt(total_annee / 1000, 1)} MWh",
           fmt_delta(delta_annee / 1000, "MWh", 1))
 
-k4.metric(f"Rémunération ({MOIS[dernier_jour.month - 1].lower()})", 
-          f"{fmt(rev_mois)} €", 
+k4.metric(f"Rémunération ({MOIS[dernier_jour.month - 1].lower()})",
+          f"{fmt(rev_mois)} €",
           fmt_delta(delta_rev, "€", 0))
 
-k5.metric("Taux de réalisation", 
-          f"{fmt(taux * 100, 1)} %", 
-          f"{fmt(total_annee / 1000, 1)} / {fmt(OBJECTIF_ANNUEL_KWH / 1000)} MWh", 
+k5.metric("Taux de réalisation",
+          f"{fmt(taux * 100, 1)} %",
+          f"{fmt(total_annee / 1000, 1)} / {fmt(OBJECTIF_ANNUEL_KWH / 1000)} MWh",
           delta_color="off")
 
 alarmes = get_alarmes_actives()
 if alarmes:
-    st.error(f"🚨 **Attention :** {len(alarmes)} alerte(s) technique(s) active(s) détectée(s) sur les parcs !")
+    details = ", ".join(f"{a['site']} ({a['equipement']} : code {a['code']})" for a in alarmes)
+    st.error(f"🚨 **Attention :** {len(alarmes)} alerte(s) technique(s) active(s) détectée(s) — {details}")
 else:
     st.success("✅ **État du parc :** Tous les onduleurs et centrales fonctionnent normalement (aucun défaut actif).")
 
@@ -322,10 +345,36 @@ st.divider()
 # ---------------------------------------------------------------- 1. Graphique en Direct
 st.subheader("⚡ Puissance en direct (Aujourd'hui)")
 
-with st.spinner("Récupération des données en temps réel depuis FusionSolar..."):
+with st.spinner("Récupération des données en temps réel..."):
     df_direct, direct_err = get_courbe_horaire(date.today())
 
+# Fusion avec la courbe du jour SMA (ennexOS)
+sma_maj = None
+if SMA_LIVE_PATH.exists():
+    try:
+        sma_data = json.loads(SMA_LIVE_PATH.read_text(encoding="utf-8"))
+        updated_at = sma_data.get("updated_at", "")
+        if updated_at.startswith(date.today().isoformat()):
+            sma_maj = updated_at[-8:-3]
+            lignes_sma = []
+            for site_info in sma_data.get("sites", {}).values():
+                for pt in site_info.get("courbe_jour", []):
+                    lignes_sma.append({
+                        "site": site_info["nom"],
+                        "heure": pt["heure"],
+                        "puissance_kw": float(pt["puissance_kw"]),
+                    })
+            if lignes_sma:
+                df_sma_dir = pd.DataFrame(lignes_sma)
+                if df_direct is not None and not df_direct.empty:
+                    df_direct = pd.concat([df_direct, df_sma_dir], ignore_index=True)
+                else:
+                    df_direct = df_sma_dir
+    except Exception:
+        pass
+
 if df_direct is not None and not df_direct.empty:
+    df_direct = df_direct.sort_values("heure")
     if site_choisi != "Tous les sites":
         df_direct = df_direct[df_direct["site"] == site_choisi]
 
@@ -347,12 +396,13 @@ if df_direct is not None and not df_direct.empty:
             hovermode="x unified"
         )
         st.plotly_chart(fig_direct, width="stretch")
-        st.caption("Données horaires de l'API. Un délai de consolidation de 1 à 2 heures est normal du côté de Huawei.")
+        info_sma = f" · Dernier relevé SMA à {sma_maj}." if sma_maj else "."
+        st.caption(f"Données FusionSolar (pas horaire, délai 1 à 2 h) et SMA ennexOS (pas 5 min){info_sma}")
     else:
         st.info(f"Le site '{site_choisi}' n'a pas encore transmis de données aujourd'hui.")
 else:
     msg = direct_err or "Vérifiez vos identifiants dans les secrets Streamlit."
-    st.info(f"Les données horaires en direct sont indisponibles pour le moment. {msg}")
+    st.info(f"Les données en direct sont indisponibles pour le moment. {msg}")
 
 st.divider()
 
@@ -368,10 +418,10 @@ prod_mensuelle["Mois"] = prod_mensuelle["mois_idx"].apply(lambda x: MOIS[x - 1])
 prod_mensuelle["label_visuel"] = prod_mensuelle["MWh"].apply(lambda x: f"{x:,.1f}".replace(".", ","))
 
 fig_prod = px.bar(
-    prod_mensuelle, 
-    x="Mois", 
-    y="MWh", 
-    color="site", 
+    prod_mensuelle,
+    x="Mois",
+    y="MWh",
+    color="site",
     text="label_visuel",
     category_orders={"Mois": MOIS, "site": ordre_sites},
     color_discrete_map=COULEURS,
@@ -379,8 +429,8 @@ fig_prod = px.bar(
 )
 
 fig_prod.update_traces(
-    texttemplate='<b>%{text}</b>', 
-    textposition='inside', 
+    texttemplate='<b>%{text}</b>',
+    textposition='inside',
     insidetextanchor='middle',
     textfont_color='white'
 )
@@ -435,7 +485,7 @@ else:
         "Mauges Communauté (MC)": 95.0,
         "La Loge (BEM)": 95.0,
         "Complexe Sportif (SEV)": 91.2,
-        "Déchèterie St Germain": 95.0
+        "Déchèterie St Germain": 95.0,
     }
     df_focus["Tarif (€/MWh)"] = pd.to_numeric(
         df_focus["site"].map(lambda s: TARIFS.get(s, 95.0)), errors="coerce"
@@ -490,6 +540,7 @@ else:
         st.plotly_chart(fig_rem_mois, width="stretch")
 
 st.divider()
+
 # ---------------------------------------------------------------- 5. Graphique : Rémunération mensuelle et cumulée
 st.subheader("💶 Rémunération mensuelle et totale depuis le début de l'année")
 
@@ -504,7 +555,7 @@ TARIFS = {
     "Mauges Communauté (MC)": 95.0,
     "La Loge (BEM)": 95.0,
     "Complexe Sportif (SEV)": 91.2,
-    "Déchèterie St Germain": 95.0
+    "Déchèterie St Germain": 95.0,
 }
 df_rem_mensuel["Tarif (€/MWh)"] = df_rem_mensuel["site"].map(lambda s: TARIFS.get(s, 95.0))
 df_rem_mensuel["Revenus (€)"] = df_rem_mensuel["MWh"] * df_rem_mensuel["Tarif (€/MWh)"]
@@ -512,10 +563,10 @@ df_rem_mensuel["Mois"] = df_rem_mensuel["mois_idx"].apply(lambda x: MOIS[x - 1])
 df_rem_mensuel["label_visuel"] = df_rem_mensuel["Revenus (€)"].apply(lambda x: f"{x:,.0f} €".replace(",", " "))
 
 fig_rem_mensuel = px.bar(
-    df_rem_mensuel, 
-    x="Mois", 
-    y="Revenus (€)", 
-    color="site", 
+    df_rem_mensuel,
+    x="Mois",
+    y="Revenus (€)",
+    color="site",
     text="label_visuel",
     category_orders={"Mois": MOIS, "site": ordre_sites},
     color_discrete_map=COULEURS,
@@ -523,8 +574,8 @@ fig_rem_mensuel = px.bar(
 )
 
 fig_rem_mensuel.update_traces(
-    texttemplate='<b>%{text}</b>', 
-    textposition='inside', 
+    texttemplate='<b>%{text}</b>',
+    textposition='inside',
     insidetextanchor='middle',
     textfont_color='white'
 )
