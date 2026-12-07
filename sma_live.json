@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-07 11:37:56",
+  "updated_at": "2026-12-07 18:07:19",
   "sites": {
     "SMA_CTT_ST_ANDRE": {
       "nom": "CTT Est St-André (SMA)",
@@ -244,6 +244,136 @@
           "timestamp": "2026-12-07 11:30:00",
           "heure": "11:30",
           "puissance_kw": 6.06
+        },
+        {
+          "timestamp": "2026-12-07 11:45:00",
+          "heure": "11:45",
+          "puissance_kw": 5.73
+        },
+        {
+          "timestamp": "2026-12-07 12:00:00",
+          "heure": "12:00",
+          "puissance_kw": 5.41
+        },
+        {
+          "timestamp": "2026-12-07 12:15:00",
+          "heure": "12:15",
+          "puissance_kw": 6.33
+        },
+        {
+          "timestamp": "2026-12-07 12:30:00",
+          "heure": "12:30",
+          "puissance_kw": 7.1
+        },
+        {
+          "timestamp": "2026-12-07 12:45:00",
+          "heure": "12:45",
+          "puissance_kw": 7.34
+        },
+        {
+          "timestamp": "2026-12-07 13:00:00",
+          "heure": "13:00",
+          "puissance_kw": 7.97
+        },
+        {
+          "timestamp": "2026-12-07 13:15:00",
+          "heure": "13:15",
+          "puissance_kw": 6.75
+        },
+        {
+          "timestamp": "2026-12-07 13:30:00",
+          "heure": "13:30",
+          "puissance_kw": 6.59
+        },
+        {
+          "timestamp": "2026-12-07 13:45:00",
+          "heure": "13:45",
+          "puissance_kw": 7.54
+        },
+        {
+          "timestamp": "2026-12-07 14:00:00",
+          "heure": "14:00",
+          "puissance_kw": 7.74
+        },
+        {
+          "timestamp": "2026-12-07 14:15:00",
+          "heure": "14:15",
+          "puissance_kw": 7.93
+        },
+        {
+          "timestamp": "2026-12-07 14:30:00",
+          "heure": "14:30",
+          "puissance_kw": 7.57
+        },
+        {
+          "timestamp": "2026-12-07 14:45:00",
+          "heure": "14:45",
+          "puissance_kw": 6.02
+        },
+        {
+          "timestamp": "2026-12-07 15:00:00",
+          "heure": "15:00",
+          "puissance_kw": 5.69
+        },
+        {
+          "timestamp": "2026-12-07 15:15:00",
+          "heure": "15:15",
+          "puissance_kw": 4.75
+        },
+        {
+          "timestamp": "2026-12-07 15:30:00",
+          "heure": "15:30",
+          "puissance_kw": 5.05
+        },
+        {
+          "timestamp": "2026-12-07 15:45:00",
+          "heure": "15:45",
+          "puissance_kw": 4.32
+        },
+        {
+          "timestamp": "2026-12-07 16:00:00",
+          "heure": "16:00",
+          "puissance_kw": 3.11
+        },
+        {
+          "timestamp": "2026-12-07 16:15:00",
+          "heure": "16:15",
+          "puissance_kw": 2.36
+        },
+        {
+          "timestamp": "2026-12-07 16:30:00",
+          "heure": "16:30",
+          "puissance_kw": 1.42
+        },
+        {
+          "timestamp": "2026-12-07 16:45:00",
+          "heure": "16:45",
+          "puissance_kw": 0.91
+        },
+        {
+          "timestamp": "2026-12-07 17:00:00",
+          "heure": "17:00",
+          "puissance_kw": 0.33
+        },
+        {
+          "timestamp": "2026-12-07 17:15:00",
+          "heure": "17:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-07 17:30:00",
+          "heure": "17:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-07 17:45:00",
+          "heure": "17:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-07 18:00:00",
+          "heure": "18:00",
+          "puissance_kw": 0.0
         }
       ]
     }
