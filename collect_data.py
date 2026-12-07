@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Collecte la production quotidienne des 6 sites via l'API Northbound Huawei FusionSolar
+"""Collecte la production quotidienne des centrales PV (FusionSolar + SMA ennexOS)
 et l'enregistre dans SQLite. Sans identifiants (ou avec --mock) : données de démonstration.
 
 Usage :
     python collect_data.py                    # derniers jours (par défaut hier + aujourd'hui)
-    python collect_data.py --since 2026-01-01 # rattrapage historique
+    python collect_data.py --since 2026-01-01 # rattrapage historique FusionSolar
     python collect_data.py --mock             # force le mode démonstration
 """
 import argparse
@@ -69,7 +69,7 @@ def purge_mock():
         print(f"{n} lignes de démonstration supprimées (remplacées par les données réelles).")
 
 
-# --------------------------------------------------------------------------- API
+# --------------------------------------------------------------------------- API FusionSolar
 class FusionSolarClient:
     def __init__(self, base_url, username, password):
         self.base_url = base_url.rstrip("/")
@@ -92,9 +92,12 @@ class FusionSolarClient:
         if not (resp.ok and data.get("success") and data.get("failCode", 0) == 0):
             print(f"Échec de connexion API : {data}")
             return False
-        token = (resp.headers.get("xsrf-token") or resp.headers.get("xsfr-token")
-                 or resp.headers.get("X-SRX-TOKEN")
-                 or self.session.cookies.get("XSRF-TOKEN"))
+        token = (
+            resp.headers.get("xsrf-token")
+            or resp.headers.get("xsfr-token")
+            or resp.headers.get("X-SRX-TOKEN")
+            or self.session.cookies.get("XSRF-TOKEN")
+        )
         if not token:
             print("Connexion acceptée mais aucun jeton XSRF reçu.")
             return False
@@ -152,7 +155,7 @@ class FusionSolarClient:
         ts = datetime(any_day.year, any_day.month, any_day.day, 0, 0, 0, tzinfo=TZ)
         payload = {
             "stationCodes": ",".join(station_codes),
-            "collectTime": int(ts.timestamp() * 1000)
+            "collectTime": int(ts.timestamp() * 1000),
         }
         return self._post("getKpiStationHour", payload).get("data") or []
 
@@ -190,11 +193,16 @@ def collect_real(client, since: date, until: date) -> bool:
             print(f"Centrale reconnue : {nom} -> {SITES_REF[key]['nom']}")
         else:
             print(f"Centrale ignorée (hors périmètre) : {nom or s}")
-    manquants = set(SITES_REF) - {k for k, _ in mapping.values()}
+
+    sites_fs = {
+        k for k, cfg in SITES_REF.items()
+        if cfg.get("fabricant", "fusionsolar") == "fusionsolar"
+    }
+    manquants = sites_fs - {k for k, _ in mapping.values()}
     if manquants:
         print(f"Attention, sites non trouvés dans FusionSolar : {', '.join(sorted(manquants))}")
     if not mapping:
-        print("Aucune centrale reconnue. Ajustez les 'aliases' dans config.py.")
+        print("Aucune centrale FusionSolar reconnue. Ajustez les 'aliases' dans config.py.")
         return False
 
     records = []
@@ -218,7 +226,7 @@ def collect_real(client, since: date, until: date) -> bool:
         time.sleep(2)
 
     if not records:
-        print("Aucune donnée journalière renvoyée par l'API.")
+        print("Aucune donnée journalière renvoyée par l'API FusionSolar.")
         return False
     purge_mock()
     save_records(records)
@@ -242,15 +250,25 @@ def collect_mock(since: date, until: date):
     while jour <= until:
         for key, site in SITES_REF.items():
             ratio = mock_ratio(jour, key)
-            records.append((jour.isoformat(), key, key, site["nom"],
-                            round(ratio * site["kwc"], 1), ratio, "mock"))
+            records.append((
+                jour.isoformat(),
+                key,
+                key,
+                site["nom"],
+                round(ratio * site["kwc"], 1),
+                ratio,
+                "mock",
+            ))
         jour += timedelta(days=1)
     save_records(records)
 
 
 # --------------------------------------------------------------------------- main
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("--mock", action="store_true", help="forcer le mode démonstration")
     parser.add_argument("--since", type=date.fromisoformat, help="date de début (AAAA-MM-JJ)")
     parser.add_argument("--days", type=int, default=2, help="nombre de jours récents à collecter (défaut 2)")
@@ -262,18 +280,33 @@ def main() -> int:
     base_url = os.getenv("FUSIONSOLAR_URL") or DEFAULT_URL
     user = os.getenv("FUSIONSOLAR_USER") or ""
     password = os.getenv("FUSIONSOLAR_PASSWORD") or os.getenv("FUSIONSOLAR_PASS") or ""
-    creds_ok = bool(user and password) and not user.startswith("votre_") and not password.startswith("votre_")
+    fs_creds_ok = bool(user and password) and not user.startswith("votre_") and not password.startswith("votre_")
+    sma_creds_ok = bool(os.getenv("SMA_EMAIL") and os.getenv("SMA_PASSWORD"))
 
-    if args.mock or os.getenv("MOCK") == "1" or not creds_ok:
+    if args.mock or os.getenv("MOCK") == "1" or (not fs_creds_ok and not sma_creds_ok):
         print("Mode DÉMONSTRATION : données simulées (identifiants API non renseignés).")
         collect_mock(args.since or date(today.year, 1, 1), today)
         return 0
 
     since = args.since or (today - timedelta(days=max(args.days, 1) - 1))
-    client = FusionSolarClient(base_url, user, password)
-    if not client.login():
-        return 1
-    return 0 if collect_real(client, since, today) else 1
+
+    # 1. Collecte FusionSolar
+    fs_ok = False
+    if fs_creds_ok:
+        client = FusionSolarClient(base_url, user, password)
+        if client.login():
+            fs_ok = collect_real(client, since, today)
+
+    # 2. Collecte SMA (ennexOS Sunny Portal)
+    sma_ok = False
+    try:
+        from sma_collector import collecter_sma
+        collecter_sma()
+        sma_ok = True
+    except Exception as e:
+        print(f"[SMA] Échec collecte SMA (non bloquant pour FusionSolar) : {e}")
+
+    return 0 if (fs_ok or sma_ok) else 1
 
 
 if __name__ == "__main__":
