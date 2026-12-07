@@ -189,7 +189,26 @@ def get_alarmes_actives():
         except Exception:
             pass
     return alarmes
+def declencher_collecte_github():
+    """Envoie un ordre workflow_dispatch à GitHub Actions pour lancer la collecte SMA."""
+    gh_token = st.secrets.get("GITHUB_TOKEN", os.getenv("GITHUB_TOKEN"))
+    gh_repo = st.secrets.get("GITHUB_REPO", os.getenv("GITHUB_REPO", "Nicolascartigny/ombrieres-pv-dashboard"))
+    if not gh_token:
+        return False, "Secret `GITHUB_TOKEN` absent (seules les données FusionSolar ont été actualisées)."
 
+    url = f"https://api.github.com/repos/{gh_repo}/actions/workflows/collecte.yml/dispatches"
+    headers = {
+        "Authorization": f"Bearer {gh_token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    try:
+        resp = requests.post(url, headers=headers, json={"ref": "main"}, timeout=10)
+        if resp.status_code == 204:
+            return True, "Collecte SMA lancée sur GitHub (~1 min 30 s). Recliquez ensuite pour charger la courbe mise à jour."
+        return False, f"Erreur GitHub Actions ({resp.status_code}) : {resp.text[:150]}"
+    except Exception as e:
+        return False, f"Impossible de joindre GitHub : {e}"
 
 # =====================================================================
 # INTERFACE PRINCIPALE
@@ -253,11 +272,20 @@ with st.sidebar:
             f"Objectif : **{cfg_s.get('objectif_mwh', 0)} MWh/an**"
         )
 
-    st.divider()
+   st.divider()
 
     if st.button("🔄 Rafraîchir les données API", use_container_width=True, type="primary"):
         st.cache_data.clear()
+        ok_gh, msg_gh = declencher_collecte_github()
+        st.session_state["refresh_status"] = (ok_gh, msg_gh)
         st.rerun()
+
+    if "refresh_status" in st.session_state:
+        ok_gh, msg_gh = st.session_state.pop("refresh_status")
+        if ok_gh:
+            st.success(msg_gh)
+        else:
+            st.info(msg_gh)
 
 # --- FILTRAGE DYNAMIQUE ---
 if site_choisi != "Tous les sites":
