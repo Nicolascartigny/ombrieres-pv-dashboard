@@ -196,7 +196,7 @@ st.title("⚡ Suivi & performance des installations photovoltaïques")
 st.caption(f"Mauges Énergies · {len(SITES_REF)} sites (6 ombrières + 1 toiture) · {fmt(TOTAL_KWC, 1)} kWc")
 
 df = load_data()
-if dfy.empty:
+if dfy. empty:
     cfg_vide = SITE_CFG_PAR_NOM.get(site_choisi, {})
     fab = cfg_vide.get("fabricant", "").upper()
     if cfg_vide and not cfg_vide.get("api_active", True):
