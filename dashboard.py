@@ -41,13 +41,26 @@ st.set_page_config(page_title="Suivi Installations PV", page_icon="⚡", layout=
 def fmt(x, nd=0):
     return f"{x:,.{nd}f}".replace(",", "\u00a0").replace(".", ",")
 
+RELEVES_MANUELS_PATH = DB_PATH.parent / "releves_manuels.csv"
 
 @st.cache_data(ttl=600)
 def load_data():
-    if not DB_PATH.exists():
+    frames = []
+    if DB_PATH.exists():
+        with closing(sqlite3.connect(DB_PATH)) as conn:
+            frames.append(
+                pd.read_sql_query("SELECT * FROM production_journaliere", conn, parse_dates=["date"])
+            )
+    if RELEVES_MANUELS_PATH.exists():
+        try:
+            df_man = pd.read_csv(RELEVES_MANUELS_PATH, sep=";", parse_dates=["date"])
+            df_man["source"] = "manuel"
+            frames.append(df_man)
+        except Exception:
+            pass
+    if not frames:
         return pd.DataFrame()
-    with closing(sqlite3.connect(DB_PATH)) as conn:
-        return pd.read_sql_query("SELECT * FROM production_journaliere", conn, parse_dates=["date"])
+    return pd.concat(frames, ignore_index=True)
 
 
 def perf_par_site(d):
@@ -183,8 +196,17 @@ st.title("⚡ Suivi & performance des installations photovoltaïques")
 st.caption(f"Mauges Énergies · {len(SITES_REF)} sites (6 ombrières + 1 toiture) · {fmt(TOTAL_KWC, 1)} kWc")
 
 df = load_data()
-if df.empty:
-    st.warning("Aucune donnée. Lancez d'abord `python collect_data.py`.")
+if dfy.empty:
+    cfg_vide = SITE_CFG_PAR_NOM.get(site_choisi, {})
+    fab = cfg_vide.get("fabricant", "").upper()
+    if cfg_vide and not cfg_vide.get("api_active", True):
+        st.info(
+            f"🔌 **{site_choisi}** — Installation **en service** (supervision **{fab}**).\n\n"
+            f"La remontée automatique est en attente des clés API {fab}. "
+            f"Vous pouvez toutefois afficher ses productions mensuelles dès maintenant en les ajoutant dans `releves_manuels.csv`."
+        )
+    else:
+        st.info(f"Aucune donnée enregistrée en base pour **{site_choisi}** sur l'année **{annee}**.")
     st.stop()
 
 df = df[df["site_key"].isin(SITES_REF)].copy()
