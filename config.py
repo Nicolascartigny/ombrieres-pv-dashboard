@@ -5,6 +5,8 @@ import unicodedata
 from pathlib import Path
 
 DB_PATH = Path(os.getenv("DB_PATH") or Path(__file__).parent / "production_ombrieres.db")
+# À ajouter en haut de config.py (à côté de DB_PATH)
+SMA_LIVE_PATH = DB_PATH.parent / "sma_live.json"
 
 OBJECTIF_ANNUEL_KWH = 1_054_000   # 1 054 MWh/an
 PUISSANCE_ANNONCEE_KWC = 987      # affichage ; les ratios utilisent la somme des sites
@@ -19,6 +21,15 @@ SITES_REF = {
     "LA_LOGE":          {"nom": "La Loge (BEM)",            "kwc": 127, "aliases": ["la loge", "bem"]},
     "COMPLEXE_SPORTIF": {"nom": "Complexe Sportif (SEV)",   "kwc": 97,  "aliases": ["complexe sportif", "sev"]},
     "Déchèterie St Germain": {"nom": "Déchèterie St Germain", "kwc": 22},
+}
+# À ajouter à la fin de ton dictionnaire SITES_REF existant :
+SITES_REF["SMA_CTT_ST_ANDRE"] = {
+    "nom": "CTT Est St-André (SMA)",
+    "kwc": 90.2,
+    "categorie": "Toiture",
+    "fabricant": "sma",
+    "plant_id": "10777165",
+    "objectif_mwh": 95,  # À ajuster selon ton productible PVsyst/contrat
 }
 TOTAL_KWC = sum(s["kwc"] for s in SITES_REF.values())
 
