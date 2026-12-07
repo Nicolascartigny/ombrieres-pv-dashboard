@@ -1,4 +1,4 @@
-name: Collecte quotidienne FusionSolar
+name: Collecte quotidienne PV (FusionSolar + SMA)
 
 on:
   schedule:
@@ -25,10 +25,13 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Installer les dépendances
-        run: pip install -r requirements.txt
+      - name: Installer les dépendances et Playwright
+        run: |
+          pip install -r requirements.txt
+          pip install playwright
+          python -m playwright install chromium
 
-      - name: Exécuter la collecte des données FusionSolar
+      - name: Exécuter la collecte des données (FusionSolar + SMA)
         env:
           FUSIONSOLAR_URL: https://eu5.fusionsolar.huawei.com
           FUSIONSOLAR_USER: ${{ secrets.FUSIONSOLAR_USER }}
@@ -42,36 +45,32 @@ jobs:
           git config user.name "Robot Collecte Mauges"
           git config user.email "bot@maugesenergies.fr"
           git add production_ombrieres.db
+          [ -f sma_live.json ] && git add sma_live.json || true
           git diff --quiet && git diff --staged --quiet || (git commit -m "Mise à jour automatique production PV [skip ci]" && git push)
-
-      - name: Installer Playwright
-        if: always()
-        run: |
-          pip install playwright
-          playwright install chromium
 
       - name: Réveiller le dashboard Streamlit
         if: always()
         run: |
           sleep 25
-          python -c "
+          python - << 'EOF'
           from playwright.sync_api import sync_playwright
+
           with sync_playwright() as p:
               browser = p.chromium.launch()
               page = browser.new_page()
-              page.goto('https://dashboardpy-ag7bwgcxxjxvuchvgecvqz.streamlit.app/', wait_until='domcontentloaded', timeout=60000)
+              page.goto("https://dashboardpy-ag7bwgcxxjxvuchvgecvqz.streamlit.app/", wait_until="domcontentloaded", timeout=60000)
               try:
-                  btn = page.get_by_role('button', name='Yes, get this app back up!')
-                  btn.wait_for(state='visible', timeout=15000)
-                  print('Bouton de réveil détecté, clic en cours...')
+                  btn = page.get_by_role("button", name="Yes, get this app back up!")
+                  btn.wait_for(state="visible", timeout=15000)
+                  print("Bouton de réveil détecté, clic en cours...")
                   btn.click()
               except Exception:
-                  print('Pas de bouton de réveil.')
+                  print("Pas de bouton de réveil.")
               try:
-                  page.frame_locator('iframe').first.get_by_text('Suivi & performance').wait_for(timeout=120000)
-                  print('SUCCÈS : Le dashboard est complètement chargé et prêt.')
+                  page.frame_locator("iframe").first.get_by_text("Suivi & performance").wait_for(timeout=120000)
+                  print("SUCCÈS : Le dashboard est complètement chargé et prêt.")
               except Exception:
-                  print('ATTENTION : Le titre n est pas apparu dans les 2 minutes.')
+                  print("ATTENTION : Le titre n'est pas apparu dans les 2 minutes.")
               page.wait_for_timeout(5000)
               browser.close()
-          "
+          EOF
