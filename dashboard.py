@@ -592,13 +592,13 @@ if site_choisi == "Tous les sites":
 
     col_omb, col_toi = st.columns(2)
     col_omb.metric(
-        label="⚡ Dont Ombrières",
+        label="⚡ Ombrières",
         value=f"{rev_ombrieres:,.0f} €".replace(",", " "),
         delta=f"{fmt(part_omb, 1)} % du total",
         delta_color="off",
     )
     col_toi.metric(
-        label="🏢 Dont Toitures",
+        label="🏢 Toitures",
         value=f"{rev_toitures:,.0f} €".replace(",", " "),
         delta=f"{fmt(part_toi, 1)} % du total",
         delta_color="off",
