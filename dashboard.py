@@ -364,6 +364,12 @@ if alarmes:
     st.error(f"🚨 **Attention :** {len(alarmes)} alerte(s) technique(s) active(s) détectée(s) — {details}")
 else:
     st.success("✅ **État du parc :** Tous les onduleurs et centrales fonctionnent normalement (aucun défaut actif).")
+    sites_attente_api = [
+    f"{s['nom']}" for s in SITES_REF.values()
+    if s.get("api_active") is False and s["nom"] not in dfy["site"].unique()
+]
+if site_choisi == "Tous les sites" and sites_attente_api:
+    st.caption(f"ℹ️ Installations en service en attente de raccordement API : {', '.join(sites_attente_api)}.")
 
 st.divider()
 
