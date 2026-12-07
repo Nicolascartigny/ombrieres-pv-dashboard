@@ -27,6 +27,14 @@ MOIS = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin",
         "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."]
 COULEURS = dict(zip([s["nom"] for s in SITES_REF.values()], px.colors.qualitative.Set2))
 
+# Référentiels construits dynamiquement depuis config.py
+SITE_CFG_PAR_NOM = {s["nom"]: s for s in SITES_REF.values()}
+OBJECTIFS_PAR_SITE = {s["nom"]: s["objectif_mwh"] for s in SITES_REF.values()}
+OBJECTIFS_PAR_SITE["Déchèterie St Germain"] = 22.5
+
+TARIFS = {s["nom"]: s["tarif_eur_mwh"] for s in SITES_REF.values()}
+TARIFS["Déchèterie St Germain"] = 95.0
+
 st.set_page_config(page_title="Suivi Installations PV", page_icon="⚡", layout="wide")
 
 
@@ -71,7 +79,6 @@ def get_courbe_horaire(target_date: date):
     }
 
     try:
-        # 1. Connexion / Login
         login_resp = session.post(
             f"{FS_URL}/thirdData/login",
             headers=headers,
@@ -97,7 +104,6 @@ def get_courbe_horaire(target_date: date):
 
         auth_headers = {**headers, "X-SRX-TOKEN": token, "xsrf-token": token}
 
-        # 2. Récupération de la liste des centrales pour faire la correspondance
         dev_resp = session.post(
             f"{FS_URL}/thirdData/getStationList",
             headers=auth_headers,
@@ -116,7 +122,6 @@ def get_courbe_horaire(target_date: date):
         if not stations_map:
             return pd.DataFrame(), "Aucune centrale reconnue dans votre compte FusionSolar."
 
-        # 3. Récupération des données horaires
         ts = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=TZ)
         collect_time_ms = int(ts.timestamp() * 1000)
 
@@ -175,30 +180,18 @@ def get_alarmes_actives():
 # INTERFACE PRINCIPALE
 # =====================================================================
 st.title("⚡ Suivi & performance des installations photovoltaïques")
-st.caption(f"Mauges Énergies · {len(SITES_REF)} sites · {fmt(TOTAL_KWC)} kWc")
+st.caption(f"Mauges Énergies · {len(SITES_REF)} sites (6 ombrières + 1 toiture) · {fmt(TOTAL_KWC, 1)} kWc")
 
 df = load_data()
 if df.empty:
-    st.warning("Aucune donnée. Lancez d'abord `python collect_data.py` (mode démonstration sans identifiants).")
+    st.warning("Aucune donnée. Lancez d'abord `python collect_data.py`.")
     st.stop()
 
 df = df[df["site_key"].isin(SITES_REF)].copy()
 df["site"] = df["site_key"].map(lambda k: SITES_REF[k]["nom"])
 df["kwc"] = df["site_key"].map(lambda k: SITES_REF[k]["kwc"])
 
-OBJECTIFS_PAR_SITE = {
-    "La Loge (BEM)": 133,
-    "Mauges Communauté (MC)": 121,
-    "Les Minières (MSE)": 207,
-    "Complexe Sportif (SEV)": 105,
-    "La Jumellière (CEA)": 290,
-    "Pôle Santé (ODA)": 198,
-    "CTT Est St-André (SMA)": 95,
-    "Déchèterie St Germain": 22.5,
-}
-
 with st.sidebar:
-    # Affiche le logo en pleine largeur de la barre latérale
     st.image("logo_mauges.png", use_container_width=True)
 
     st.markdown("### 🎛️ Panneau de contrôle")
@@ -210,26 +203,39 @@ with st.sidebar:
 
     st.markdown("### 📍 Périmètre géographique")
 
-    # Création d'une liste stylisée avec des emojis pour le menu
-    sites_bruts = sorted(df["site"].unique().tolist())
-    liste_sites_affiches = ["🌍 Vue globale (Tous les sites)"] + [f"⚡ {s}" for s in sites_bruts]
-
-    # Le bouton radio stylisé
-    choix_radio = st.radio(
-        label="Sélection du site",
-        options=liste_sites_affiches,
-        label_visibility="collapsed"
+    # Tous les sites configurés (ombrières + toiture) ont leur onglet dédié
+    noms_sites_tous = sorted(
+        set(df["site"].unique().tolist()) | {s["nom"] for s in SITES_REF.values()}
     )
 
-    # Traduction du choix stylisé pour le filtre de données
-    if choix_radio == "🌍 Vue globale (Tous les sites)":
-        site_choisi = "Tous les sites"
-    else:
-        site_choisi = choix_radio.replace("⚡ ", "")
+    def _libelle_menu(nom_site: str) -> str:
+        cat = SITE_CFG_PAR_NOM.get(nom_site, {}).get("categorie", "Ombrière")
+        icone = "🏢" if cat == "Toiture" else "⚡"
+        return f"{icone} {nom_site}"
+
+    map_menu = {"🌍 Vue globale (Tous les sites)": "Tous les sites"}
+    for nom_site in noms_sites_tous:
+        map_menu[_libelle_menu(nom_site)] = nom_site
+
+    choix_radio = st.radio(
+        label="Sélection du site",
+        options=list(map_menu.keys()),
+        label_visibility="collapsed"
+    )
+    site_choisi = map_menu[choix_radio]
+
+    # Encart récapitulatif lorsqu'un site précis est sélectionné
+    if site_choisi != "Tous les sites" and site_choisi in SITE_CFG_PAR_NOM:
+        cfg_s = SITE_CFG_PAR_NOM[site_choisi]
+        tarif_kwh = cfg_s["tarif_eur_mwh"] / 1000
+        st.info(
+            f"**{cfg_s['categorie']}** · **{fmt(cfg_s['kwc'], 2)} kWc**\n\n"
+            f"Tarif : **{fmt(tarif_kwh, 4)} €/kWh** ({fmt(cfg_s['tarif_eur_mwh'], 1)} €/MWh)\n\n"
+            f"Objectif : **{cfg_s['objectif_mwh']} MWh/an**"
+        )
 
     st.divider()
 
-    # Bouton de rafraîchissement
     if st.button("🔄 Rafraîchir les données API", use_container_width=True, type="primary"):
         st.cache_data.clear()
         st.rerun()
@@ -239,6 +245,11 @@ if site_choisi != "Tous les sites":
     df = df[df["site"] == site_choisi]
 
 dfy = df[df["date"].dt.year == annee]
+
+if dfy.empty:
+    st.info(f"Aucune donnée enregistrée en base pour **{site_choisi}** sur l'année **{annee}**.")
+    st.stop()
+
 sites_actifs = dfy["site"].unique()
 objectif_annuel_mwh = sum(OBJECTIFS_PAR_SITE.get(site, 0) for site in sites_actifs)
 OBJECTIF_ANNUEL_KWH = objectif_annuel_mwh * 1000
@@ -282,19 +293,11 @@ prod_annee_prec = df_annee_prec["kwh_produits"].sum()
 delta_annee = total_annee - prod_annee_prec if prod_annee_prec > 0 else 0
 
 # --- 4. Rémunération du mois ---
-TARIFS_KPI = {
-    "Les Minières (MSE)": 95.0,
-    "Mauges Communauté (MC)": 95.0,
-    "La Loge (BEM)": 95.0,
-    "Complexe Sportif (SEV)": 91.2,
-    "Déchèterie St Germain": 95.0,
-}
-
 def calc_rev(d):
     if d.empty:
         return 0
     g = d.groupby("site")["kwh_produits"].sum().reset_index()
-    return ((g["kwh_produits"] / 1000) * g["site"].map(lambda s: TARIFS_KPI.get(s, 95.0))).sum()
+    return ((g["kwh_produits"] / 1000) * g["site"].map(lambda s: TARIFS.get(s, 95.0))).sum()
 
 rev_mois = calc_rev(mois_df)
 rev_mois_prec = calc_rev(df_mois_prec)
@@ -348,7 +351,6 @@ st.subheader("⚡ Puissance en direct (Aujourd'hui)")
 with st.spinner("Récupération des données en temps réel..."):
     df_direct, direct_err = get_courbe_horaire(date.today())
 
-# Fusion avec la courbe du jour SMA (ennexOS)
 sma_maj = None
 if SMA_LIVE_PATH.exists():
     try:
@@ -475,7 +477,6 @@ if choix_mois == label_courant:
 else:
     target_month, target_year = mois_prec_dt.month, mois_prec_dt.year
 
-# On filtre sur df (et non dfy) pour que "Mois précédent" fonctionne aussi en janvier
 df_mois = df[(df["date"].dt.month == target_month) & (df["date"].dt.year == target_year)]
 
 if df_mois.empty:
@@ -483,14 +484,6 @@ if df_mois.empty:
 else:
     df_focus = df_mois.groupby("site", as_index=False)["kwh_produits"].sum()
     df_focus["MWh"] = pd.to_numeric(df_focus["kwh_produits"], errors="coerce").fillna(0) / 1000
-
-    TARIFS = {
-        "Les Minières (MSE)": 95.0,
-        "Mauges Communauté (MC)": 95.0,
-        "La Loge (BEM)": 95.0,
-        "Complexe Sportif (SEV)": 91.2,
-        "Déchèterie St Germain": 95.0,
-    }
     df_focus["Tarif (€/MWh)"] = pd.to_numeric(
         df_focus["site"].map(lambda s: TARIFS.get(s, 95.0)), errors="coerce"
     ).fillna(0)
@@ -553,14 +546,6 @@ df_rem["mois_idx"] = df_rem["date"].dt.month
 
 df_rem_mensuel = df_rem.groupby(["mois_idx", "site"], as_index=False)["kwh_produits"].sum()
 df_rem_mensuel["MWh"] = df_rem_mensuel["kwh_produits"] / 1000
-
-TARIFS = {
-    "Les Minières (MSE)": 95.0,
-    "Mauges Communauté (MC)": 95.0,
-    "La Loge (BEM)": 95.0,
-    "Complexe Sportif (SEV)": 91.2,
-    "Déchèterie St Germain": 95.0,
-}
 df_rem_mensuel["Tarif (€/MWh)"] = df_rem_mensuel["site"].map(lambda s: TARIFS.get(s, 95.0))
 df_rem_mensuel["Revenus (€)"] = df_rem_mensuel["MWh"] * df_rem_mensuel["Tarif (€/MWh)"]
 df_rem_mensuel["Mois"] = df_rem_mensuel["mois_idx"].apply(lambda x: MOIS[x - 1])
