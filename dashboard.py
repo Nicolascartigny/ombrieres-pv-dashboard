@@ -374,21 +374,25 @@ if SMA_LIVE_PATH.exists():
         pass
 
 if df_direct is not None and not df_direct.empty:
-    df_direct = df_direct.sort_values("heure")
+    df_direct["heure_dt"] = pd.to_datetime(
+        date.today().isoformat() + " " + df_direct["heure"].astype(str)
+    )
+    df_direct = df_direct.sort_values("heure_dt")
     if site_choisi != "Tous les sites":
         df_direct = df_direct[df_direct["site"] == site_choisi]
 
     if not df_direct.empty:
         fig_direct = px.line(
             df_direct,
-            x="heure",
+            x="heure_dt",
             y="puissance_kw",
             color="site",
             category_orders={"site": ordre_sites},
             color_discrete_map=COULEURS,
             markers=True,
-            labels={"puissance_kw": "Puissance (kW)", "heure": ""}
+            labels={"puissance_kw": "Puissance (kW)", "heure_dt": ""}
         )
+        fig_direct.update_xaxes(tickformat="%H:%M", hoverformat="%H:%M")
         fig_direct.update_traces(line=dict(width=2.5), marker=dict(size=5))
         fig_direct.update_layout(
             margin=dict(t=30, b=10),
