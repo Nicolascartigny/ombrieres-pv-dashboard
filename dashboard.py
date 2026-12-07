@@ -29,10 +29,10 @@ COULEURS = dict(zip([s["nom"] for s in SITES_REF.values()], px.colors.qualitativ
 
 # Référentiels construits dynamiquement depuis config.py
 SITE_CFG_PAR_NOM = {s["nom"]: s for s in SITES_REF.values()}
-OBJECTIFS_PAR_SITE = {s["nom"]: s["objectif_mwh"] for s in SITES_REF.values()}
+OBJECTIFS_PAR_SITE = {s["nom"]: s.get("objectif_mwh", 0) for s in SITES_REF.values()}
 OBJECTIFS_PAR_SITE["Déchèterie St Germain"] = 22.5
 
-TARIFS = {s["nom"]: s["tarif_eur_mwh"] for s in SITES_REF.values()}
+TARIFS = {s["nom"]: s.get("tarif_eur_mwh", 95.0) for s in SITES_REF.values()}
 TARIFS["Déchèterie St Germain"] = 95.0
 
 st.set_page_config(page_title="Suivi Installations PV", page_icon="⚡", layout="wide")
@@ -41,7 +41,9 @@ st.set_page_config(page_title="Suivi Installations PV", page_icon="⚡", layout=
 def fmt(x, nd=0):
     return f"{x:,.{nd}f}".replace(",", "\u00a0").replace(".", ",")
 
+
 RELEVES_MANUELS_PATH = DB_PATH.parent / "releves_manuels.csv"
+
 
 @st.cache_data(ttl=600)
 def load_data():
@@ -192,21 +194,15 @@ def get_alarmes_actives():
 # =====================================================================
 # INTERFACE PRINCIPALE
 # =====================================================================
+nb_omb = sum(1 for s in SITES_REF.values() if s.get("categorie", "Ombrière") == "Ombrière")
+nb_toi = sum(1 for s in SITES_REF.values() if s.get("categorie") == "Toiture")
+
 st.title("⚡ Suivi & performance des installations photovoltaïques")
-st.caption(f"Mauges Énergies · {len(SITES_REF)} sites (6 ombrières + 1 toiture) · {fmt(TOTAL_KWC, 1)} kWc")
+st.caption(f"Mauges Énergies · {len(SITES_REF)} sites ({nb_omb} ombrières + {nb_toi} toitures) · {fmt(TOTAL_KWC, 1)} kWc")
 
 df = load_data()
-if dfy. empty:
-    cfg_vide = SITE_CFG_PAR_NOM.get(site_choisi, {})
-    fab = cfg_vide.get("fabricant", "").upper()
-    if cfg_vide and not cfg_vide.get("api_active", True):
-        st.info(
-            f"🔌 **{site_choisi}** — Installation **en service** (supervision **{fab}**).\n\n"
-            f"La remontée automatique est en attente des clés API {fab}. "
-            f"Vous pouvez toutefois afficher ses productions mensuelles dès maintenant en les ajoutant dans `releves_manuels.csv`."
-        )
-    else:
-        st.info(f"Aucune donnée enregistrée en base pour **{site_choisi}** sur l'année **{annee}**.")
+if df.empty:
+    st.warning("Aucune donnée. Lancez d'abord `python collect_data.py`.")
     st.stop()
 
 df = df[df["site_key"].isin(SITES_REF)].copy()
@@ -225,7 +221,7 @@ with st.sidebar:
 
     st.markdown("### 📍 Périmètre géographique")
 
-    # Tous les sites configurés (ombrières + toiture) ont leur onglet dédié
+    # Tous les sites configurés (ombrières + toitures) ont leur onglet dédié
     noms_sites_tous = sorted(
         set(df["site"].unique().tolist()) | {s["nom"] for s in SITES_REF.values()}
     )
@@ -249,11 +245,12 @@ with st.sidebar:
     # Encart récapitulatif lorsqu'un site précis est sélectionné
     if site_choisi != "Tous les sites" and site_choisi in SITE_CFG_PAR_NOM:
         cfg_s = SITE_CFG_PAR_NOM[site_choisi]
-        tarif_kwh = cfg_s["tarif_eur_mwh"] / 1000
+        tarif_mwh = cfg_s.get("tarif_eur_mwh", 95.0)
+        tarif_kwh = tarif_mwh / 1000
         st.info(
-            f"**{cfg_s['categorie']}** · **{fmt(cfg_s['kwc'], 2)} kWc**\n\n"
-            f"Tarif : **{fmt(tarif_kwh, 4)} €/kWh** ({fmt(cfg_s['tarif_eur_mwh'], 1)} €/MWh)\n\n"
-            f"Objectif : **{cfg_s['objectif_mwh']} MWh/an**"
+            f"**{cfg_s.get('categorie', 'Ombrière')}** · **{fmt(cfg_s.get('kwc', 0), 2)} kWc**\n\n"
+            f"Tarif : **{fmt(tarif_kwh, 4)} €/kWh** ({fmt(tarif_mwh, 1)} €/MWh)\n\n"
+            f"Objectif : **{cfg_s.get('objectif_mwh', 0)} MWh/an**"
         )
 
     st.divider()
@@ -269,7 +266,15 @@ if site_choisi != "Tous les sites":
 dfy = df[df["date"].dt.year == annee]
 
 if dfy.empty:
-    st.info(f"Aucune donnée enregistrée en base pour **{site_choisi}** sur l'année **{annee}**.")
+    cfg_vide = SITE_CFG_PAR_NOM.get(site_choisi, {})
+    fab = cfg_vide.get("fabricant", "").upper()
+    if cfg_vide and not cfg_vide.get("api_active", True):
+        st.info(
+            f"🔌 **{site_choisi}** — Installation **en service** (supervision **{fab}**).\n\n"
+            f"La remontée automatique est en attente des clés API {fab}."
+        )
+    else:
+        st.info(f"Aucune donnée enregistrée en base pour **{site_choisi}** sur l'année **{annee}**.")
     st.stop()
 
 sites_actifs = dfy["site"].unique()
@@ -364,8 +369,9 @@ if alarmes:
     st.error(f"🚨 **Attention :** {len(alarmes)} alerte(s) technique(s) active(s) détectée(s) — {details}")
 else:
     st.success("✅ **État du parc :** Tous les onduleurs et centrales fonctionnent normalement (aucun défaut actif).")
-    sites_attente_api = [
-    f"{s['nom']}" for s in SITES_REF.values()
+
+sites_attente_api = [
+    s["nom"] for s in SITES_REF.values()
     if s.get("api_active") is False and s["nom"] not in dfy["site"].unique()
 ]
 if site_choisi == "Tous les sites" and sites_attente_api:
