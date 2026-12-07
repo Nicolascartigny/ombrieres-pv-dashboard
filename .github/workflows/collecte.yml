@@ -33,6 +33,8 @@ jobs:
           FUSIONSOLAR_URL: https://eu5.fusionsolar.huawei.com
           FUSIONSOLAR_USER: ${{ secrets.FUSIONSOLAR_USER }}
           FUSIONSOLAR_PASSWORD: ${{ secrets.FUSIONSOLAR_PASSWORD }}
+          SMA_EMAIL: ${{ secrets.SMA_EMAIL }}
+          SMA_PASSWORD: ${{ secrets.SMA_PASSWORD }}
         run: python collect_data.py
 
       - name: Enregistrer la base de données mise à jour
