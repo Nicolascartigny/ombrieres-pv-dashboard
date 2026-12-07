@@ -83,6 +83,24 @@ SITES_REF = {
         "objectif_mwh": 95,
         "tarif_eur_mwh": 124.3,  # 0,1243 €/kWh
     },
+    "DECHETERIE_JALLAIS": {
+        "nom": "Déchèterie de Jallais (SolarEdge)",
+        "kwc": 36,               
+        "categorie": "Toiture",  
+        "fabricant": "solaredge",
+        "api_active": False,      # Passer à True dès réception de la clé API SolarEdge
+        "objectif_mwh": 37.2,      
+        "tarif_eur_mwh": 104.9,    
+    },
+    "TOITURE_POLE_SANTE_SEV": {
+        "nom": "Toiture Pôle Santé SEV (iSolarCloud)",
+        "kwc": 126,               
+        "categorie": "Toiture",
+        "fabricant": "isolarcloud",
+        "api_active": False,      # Passer à True dès réception des clés iSolarCloud
+        "objectif_mwh": 130,      
+        "tarif_eur_mwh": 102.9,    
+    },
 }
 
 TOTAL_KWC = sum(s["kwc"] for s in SITES_REF.values())
