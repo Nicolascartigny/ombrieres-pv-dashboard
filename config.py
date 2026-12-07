@@ -89,7 +89,7 @@ SITES_REF = {
         "categorie": "Toiture",  
         "fabricant": "solaredge",
         "api_active": False,      # Passer à True dès réception de la clé API SolarEdge
-        "objectif_mwh": 37.2,      
+        "objectif_mwh": 41.9,      
         "tarif_eur_mwh": 104.9,    
     },
     "TOITURE_POLE_SANTE_SEV": {
