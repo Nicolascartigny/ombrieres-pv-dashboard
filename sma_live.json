@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-08 18:10:06",
+  "updated_at": "2026-12-08 22:56:21",
   "sites": {
     "SMA_CTT_ST_ANDRE": {
       "nom": "CTT Est St-André (SEV)",
@@ -378,6 +378,101 @@
         {
           "timestamp": "2026-12-08 18:15:00",
           "heure": "18:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 18:30:00",
+          "heure": "18:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 18:45:00",
+          "heure": "18:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 19:00:00",
+          "heure": "19:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 19:15:00",
+          "heure": "19:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 19:30:00",
+          "heure": "19:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 19:45:00",
+          "heure": "19:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 20:00:00",
+          "heure": "20:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 20:15:00",
+          "heure": "20:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 20:30:00",
+          "heure": "20:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 20:45:00",
+          "heure": "20:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 21:00:00",
+          "heure": "21:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 21:15:00",
+          "heure": "21:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 21:30:00",
+          "heure": "21:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 21:45:00",
+          "heure": "21:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 22:00:00",
+          "heure": "22:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 22:15:00",
+          "heure": "22:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 22:30:00",
+          "heure": "22:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 22:45:00",
+          "heure": "22:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 23:00:00",
+          "heure": "23:00",
           "puissance_kw": 0.0
         }
       ]
