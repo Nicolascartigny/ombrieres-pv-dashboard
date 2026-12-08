@@ -1,9 +1,9 @@
 {
-  "updated_at": "2026-12-08 10:37:30",
+  "updated_at": "2026-12-08 12:55:58",
   "sites": {
     "SMA_CTT_ST_ANDRE": {
       "nom": "CTT Est St-André (SMA)",
-      "puissance_direct_kw": 2.01,
+      "puissance_direct_kw": 8.65,
       "equipements": [
         {
           "nom": "ONDULEUR 01",
@@ -223,7 +223,57 @@
         {
           "timestamp": "2026-12-08 10:30:00",
           "heure": "10:30",
-          "puissance_kw": 1.96
+          "puissance_kw": 2.08
+        },
+        {
+          "timestamp": "2026-12-08 10:45:00",
+          "heure": "10:45",
+          "puissance_kw": 2.0
+        },
+        {
+          "timestamp": "2026-12-08 11:00:00",
+          "heure": "11:00",
+          "puissance_kw": 2.08
+        },
+        {
+          "timestamp": "2026-12-08 11:15:00",
+          "heure": "11:15",
+          "puissance_kw": 2.85
+        },
+        {
+          "timestamp": "2026-12-08 11:30:00",
+          "heure": "11:30",
+          "puissance_kw": 5.46
+        },
+        {
+          "timestamp": "2026-12-08 11:45:00",
+          "heure": "11:45",
+          "puissance_kw": 5.65
+        },
+        {
+          "timestamp": "2026-12-08 12:00:00",
+          "heure": "12:00",
+          "puissance_kw": 5.55
+        },
+        {
+          "timestamp": "2026-12-08 12:15:00",
+          "heure": "12:15",
+          "puissance_kw": 5.98
+        },
+        {
+          "timestamp": "2026-12-08 12:30:00",
+          "heure": "12:30",
+          "puissance_kw": 6.77
+        },
+        {
+          "timestamp": "2026-12-08 12:45:00",
+          "heure": "12:45",
+          "puissance_kw": 7.29
+        },
+        {
+          "timestamp": "2026-12-08 13:00:00",
+          "heure": "13:00",
+          "puissance_kw": 9.37
         }
       ]
     }
