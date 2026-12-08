@@ -1,9 +1,9 @@
 {
-  "updated_at": "2026-12-08 16:45:37",
+  "updated_at": "2026-12-08 18:10:06",
   "sites": {
     "SMA_CTT_ST_ANDRE": {
       "nom": "CTT Est St-André (SEV)",
-      "puissance_direct_kw": 0.12,
+      "puissance_direct_kw": 0.0,
       "equipements": [
         {
           "nom": "ONDULEUR 01",
@@ -348,7 +348,37 @@
         {
           "timestamp": "2026-12-08 16:45:00",
           "heure": "16:45",
-          "puissance_kw": 0.83
+          "puissance_kw": 0.55
+        },
+        {
+          "timestamp": "2026-12-08 17:00:00",
+          "heure": "17:00",
+          "puissance_kw": 0.02
+        },
+        {
+          "timestamp": "2026-12-08 17:15:00",
+          "heure": "17:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 17:30:00",
+          "heure": "17:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 17:45:00",
+          "heure": "17:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 18:00:00",
+          "heure": "18:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-08 18:15:00",
+          "heure": "18:15",
+          "puissance_kw": 0.0
         }
       ]
     }
