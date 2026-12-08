@@ -75,7 +75,7 @@ SITES_REF = {
         "tarif_eur_mwh": 95.0,
     },
     "SMA_CTT_ST_ANDRE": {
-        "nom": "CTT Est St-André (SMA)",
+        "nom": "CTT Est St-André",
         "kwc": 90.2,
         "categorie": "Toiture",
         "fabricant": "sma",
@@ -84,7 +84,7 @@ SITES_REF = {
         "tarif_eur_mwh": 124.3,  # 0,1243 €/kWh
     },
     "DECHETERIE_JALLAIS": {
-        "nom": "Déchèterie de Jallais (SolarEdge)",
+        "nom": "Déchèterie de Jallais",
         "kwc": 36,               
         "categorie": "Toiture",  
         "fabricant": "solaredge",
@@ -93,7 +93,7 @@ SITES_REF = {
         "tarif_eur_mwh": 104.9,    
     },
     "TOITURE_POLE_SANTE_SEV": {
-        "nom": "Toiture Pôle Santé SEV (iSolarCloud)",
+        "nom": "Toiture Pôle Santé SEV",
         "kwc": 126,               
         "categorie": "Toiture",
         "fabricant": "isolarcloud",
