@@ -272,7 +272,7 @@ with st.sidebar:
             f"Objectif : **{cfg_s.get('objectif_mwh', 0)} MWh/an**"
         )
 
-  st.divider()
+    st.divider()
 
     if st.button("🔄 Rafraîchir les données API", use_container_width=True, type="primary"):
         st.cache_data.clear()
