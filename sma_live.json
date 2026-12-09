@@ -1,9 +1,9 @@
 {
-  "updated_at": "2026-12-09 05:08:59",
+  "updated_at": "2026-12-09 10:28:23",
   "sites": {
     "SMA_CTT_ST_ANDRE": {
       "nom": "CTT Est St-André (SEV)",
-      "puissance_direct_kw": 0.0,
+      "puissance_direct_kw": 4.57,
       "equipements": [
         {
           "nom": "ONDULEUR 01",
@@ -14,7 +14,218 @@
           "etat": 307
         }
       ],
-      "courbe_jour": []
+      "courbe_jour": [
+        {
+          "timestamp": "2026-12-09 00:15:00",
+          "heure": "00:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 00:30:00",
+          "heure": "00:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 00:45:00",
+          "heure": "00:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 01:00:00",
+          "heure": "01:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 01:15:00",
+          "heure": "01:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 01:30:00",
+          "heure": "01:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 01:45:00",
+          "heure": "01:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 02:00:00",
+          "heure": "02:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 02:15:00",
+          "heure": "02:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 02:30:00",
+          "heure": "02:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 02:45:00",
+          "heure": "02:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 03:00:00",
+          "heure": "03:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 03:15:00",
+          "heure": "03:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 03:30:00",
+          "heure": "03:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 03:45:00",
+          "heure": "03:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 04:00:00",
+          "heure": "04:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 04:15:00",
+          "heure": "04:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 04:30:00",
+          "heure": "04:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 04:45:00",
+          "heure": "04:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 05:00:00",
+          "heure": "05:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 05:15:00",
+          "heure": "05:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 05:30:00",
+          "heure": "05:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 05:45:00",
+          "heure": "05:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 06:00:00",
+          "heure": "06:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 06:15:00",
+          "heure": "06:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 06:30:00",
+          "heure": "06:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 06:45:00",
+          "heure": "06:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 07:00:00",
+          "heure": "07:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 07:15:00",
+          "heure": "07:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 07:30:00",
+          "heure": "07:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 07:45:00",
+          "heure": "07:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 08:00:00",
+          "heure": "08:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 08:15:00",
+          "heure": "08:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 08:30:00",
+          "heure": "08:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 08:45:00",
+          "heure": "08:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-09 09:00:00",
+          "heure": "09:00",
+          "puissance_kw": 0.26
+        },
+        {
+          "timestamp": "2026-12-09 09:15:00",
+          "heure": "09:15",
+          "puissance_kw": 0.24
+        },
+        {
+          "timestamp": "2026-12-09 09:30:00",
+          "heure": "09:30",
+          "puissance_kw": 1.68
+        },
+        {
+          "timestamp": "2026-12-09 09:45:00",
+          "heure": "09:45",
+          "puissance_kw": 1.21
+        },
+        {
+          "timestamp": "2026-12-09 10:00:00",
+          "heure": "10:00",
+          "puissance_kw": 1.27
+        },
+        {
+          "timestamp": "2026-12-09 10:15:00",
+          "heure": "10:15",
+          "puissance_kw": 3.5
+        },
+        {
+          "timestamp": "2026-12-09 10:30:00",
+          "heure": "10:30",
+          "puissance_kw": 4.57
+        }
+      ]
     }
   }
 }
