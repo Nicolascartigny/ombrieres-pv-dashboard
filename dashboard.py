@@ -668,6 +668,108 @@ if site_choisi == "Tous les sites":
 
 st.divider()
 
+    # ---------------------------------------------------------------- 6. Comparaison Réel vs Prévisionnel (Vue globale)
+    st.subheader("🎯 Production réelle vs prévisionnelle")
+
+    # Clé de répartition solaire mensuelle (issu de Rémunération_6_Ombrières)
+    REPARTITION_MENSUELLE = [0.02, 0.05, 0.09, 0.11, 0.13, 0.14, 0.15, 0.13, 0.10, 0.05, 0.02, 0.01]
+
+    reel_par_mois = (
+        dfy.assign(mois_idx=dfy["date"].dt.month)
+        .groupby("mois_idx")["kwh_produits"]
+        .sum()
+        .div(1000)
+        .to_dict()
+    )
+
+    mois_max_reel = int(dernier_jour.month)
+    lignes_comp = []
+    cumul_prev = 0.0
+    cumul_reel = 0.0
+
+    for idx in range(1, 13):
+        prev_m = objectif_annuel_mwh * REPARTITION_MENSUELLE[idx - 1]
+        reel_m = reel_par_mois.get(idx, 0.0)
+        cumul_prev += prev_m
+        if idx <= mois_max_reel:
+            cumul_reel += reel_m
+            cumul_reel_val = cumul_reel
+        else:
+            cumul_reel_val = None
+
+        lignes_comp.append({
+            "Mois": MOIS[idx - 1],
+            "Prévisionnel (MWh)": round(prev_m, 1),
+            "Réel (MWh)": round(reel_m, 1),
+            "Cumul Prévisionnel (MWh)": round(cumul_prev, 1),
+            "Cumul Réel (MWh)": round(cumul_reel_val, 1) if cumul_reel_val is not None else None,
+        })
+
+    df_comp = pd.DataFrame(lignes_comp)
+
+    col_comp_mens, col_comp_cumul = st.columns(2)
+
+    with col_comp_mens:
+        st.markdown("**📊 Production mensuelle (MWh)**")
+        fig_comp_m = go.Figure()
+        fig_comp_m.add_trace(go.Bar(
+            x=df_comp["Mois"],
+            y=df_comp["Prévisionnel (MWh)"],
+            name="Prévisionnel",
+            marker_color="rgba(148, 163, 184, 0.55)",
+            text=df_comp["Prévisionnel (MWh)"].apply(lambda x: fmt(x, 1)),
+            textposition="outside",
+        ))
+        fig_comp_m.add_trace(go.Bar(
+            x=df_comp["Mois"],
+            y=df_comp["Réel (MWh)"],
+            name="Réel",
+            marker_color="#10B981",
+            text=df_comp["Réel (MWh)"].apply(lambda x: fmt(x, 1) if x > 0 else ""),
+            textposition="outside",
+        ))
+        fig_comp_m.update_layout(
+            barmode="group",
+            margin=dict(t=25, b=10),
+            legend=dict(orientation="h", y=-0.2, title=None),
+            yaxis_title="Production (MWh)",
+            hovermode="x unified",
+        )
+        st.plotly_chart(fig_comp_m, width="stretch")
+
+    with col_comp_cumul:
+        st.markdown("**📈 Trajectoire cumulée sur l'année (MWh)**")
+        fig_comp_c = go.Figure()
+        fig_comp_c.add_trace(go.Scatter(
+            x=df_comp["Mois"],
+            y=df_comp["Cumul Prévisionnel (MWh)"],
+            name="Cumul prévisionnel",
+            mode="lines+markers",
+            line=dict(color="#94A3B8", width=2.5, dash="dash"),
+            marker=dict(size=6),
+        ))
+        fig_comp_c.add_trace(go.Scatter(
+            x=df_comp["Mois"],
+            y=df_comp["Cumul Réel (MWh)"],
+            name="Cumul réel",
+            mode="lines+markers",
+            line=dict(color="#10B981", width=3),
+            marker=dict(size=7),
+            fill="tozeroy",
+            fillcolor="rgba(16, 185, 129, 0.12)",
+        ))
+        fig_comp_c.update_layout(
+            margin=dict(t=25, b=10),
+            legend=dict(orientation="h", y=-0.2, title=None),
+            yaxis_title="Production cumulée (MWh)",
+            hovermode="x unified",
+        )
+        st.plotly_chart(fig_comp_c, width="stretch")
+
+    st.caption(
+        f"Base prévisionnelle : {fmt(objectif_annuel_mwh, 0)} MWh/an pour les {len(sites_actifs)} sites actifs, "
+        "ventilée selon la courbe d'ensoleillement mensuelle."
+    )
 # ---------------------------------------------------------------- Tableau des données
 with st.expander("Données journalières récentes"):
     recent = dfy.sort_values(["date", "site"], ascending=[False, True])
