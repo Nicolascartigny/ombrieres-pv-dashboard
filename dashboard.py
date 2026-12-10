@@ -666,12 +666,11 @@ if site_choisi == "Tous les sites":
         delta_color="off",
     )
 
-st.divider()
+    st.divider()
 
     # ---------------------------------------------------------------- 6. Comparaison Réel vs Prévisionnel (Vue globale)
     st.subheader("🎯 Production réelle vs prévisionnelle")
 
-    # Clé de répartition solaire mensuelle (issu de Rémunération_6_Ombrières)
     REPARTITION_MENSUELLE = [0.02, 0.05, 0.09, 0.11, 0.13, 0.14, 0.15, 0.13, 0.10, 0.05, 0.02, 0.01]
 
     reel_par_mois = (
@@ -770,6 +769,9 @@ st.divider()
         f"Base prévisionnelle : {fmt(objectif_annuel_mwh, 0)} MWh/an pour les {len(sites_actifs)} sites actifs, "
         "ventilée selon la courbe d'ensoleillement mensuelle."
     )
+
+st.divider()
+
 # ---------------------------------------------------------------- Tableau des données
 with st.expander("Données journalières récentes"):
     recent = dfy.sort_values(["date", "site"], ascending=[False, True])
