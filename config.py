@@ -70,7 +70,7 @@ SITES_REF = {
         "nom": "Déchèterie St Germain (SEV)",
         "kwc": 22,
         "categorie": "Ombrière",
-        "fabricant": "autre",
+        "fabricant": "fusionsolar",
         "objectif_mwh": 22.5,
         "tarif_eur_mwh": 95.0,
     },
