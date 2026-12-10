@@ -666,11 +666,17 @@ if site_choisi == "Tous les sites":
         delta_color="off",
     )
 
-    st.divider()
+st.divider()
 
-    # ---------------------------------------------------------------- 6. Comparaison Réel vs Prévisionnel (Vue globale)
-    st.subheader("🎯 Production réelle vs prévisionnelle")
+# ---------------------------------------------------------------- 6. Comparaison Réel vs Prévisionnel (Global & par site)
+titre_comp = "🎯 Production réelle vs prévisionnelle"
+if site_choisi != "Tous les sites":
+    titre_comp += f" — {site_choisi}"
+st.subheader(titre_comp)
 
+if objectif_annuel_mwh <= 0:
+    st.info("Aucun objectif prévisionnel annuel renseigné pour ce périmètre.")
+else:
     REPARTITION_MENSUELLE = [0.02, 0.05, 0.09, 0.11, 0.13, 0.14, 0.15, 0.13, 0.10, 0.05, 0.02, 0.01]
 
     reel_par_mois = (
@@ -765,10 +771,16 @@ if site_choisi == "Tous les sites":
         )
         st.plotly_chart(fig_comp_c, width="stretch")
 
-    st.caption(
-        f"Base prévisionnelle : {fmt(objectif_annuel_mwh, 0)} MWh/an pour les {len(sites_actifs)} sites actifs, "
-        "ventilée selon la courbe d'ensoleillement mensuelle."
-    )
+    if site_choisi == "Tous les sites":
+        st.caption(
+            f"Base prévisionnelle : {fmt(objectif_annuel_mwh, 0)} MWh/an pour les {len(sites_actifs)} sites actifs, "
+            "ventilée selon la courbe d'ensoleillement mensuelle."
+        )
+    else:
+        st.caption(
+            f"Base prévisionnelle pour {site_choisi} : {fmt(objectif_annuel_mwh, 1)} MWh/an, "
+            "ventilée selon la courbe d'ensoleillement mensuelle."
+        )
 
 st.divider()
 
