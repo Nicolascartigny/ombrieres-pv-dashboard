@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collecte la production quotidienne des centrales PV (FusionSolar multi-comptes + SMA)
+"""Collecte la production quotidienne des centrales PV (FusionSolar multi-comptes + SMA + SolarEdge)
 et l'enregistre dans SQLite. Sans identifiants (ou avec --mock) : données de démonstration.
 
 Usage :
@@ -28,7 +28,7 @@ except ImportError:
     pass
 
 TZ = ZoneInfo("Europe/Paris")
-DEFAULT_URL = "https://uni005eu5.fusionsolar.huawei.com"
+DEFAULT_URL = "https://eu5.fusionsolar.huawei.com"
 
 
 # --------------------------------------------------------------------------- base
@@ -81,11 +81,17 @@ def site_has_history(site_key: str) -> bool:
 # --------------------------------------------------------------------------- API FusionSolar
 class FusionSolarClient:
     def __init__(self, base_url, username, password):
-        self.base_url = base_url.rstrip("/")
+        url = (base_url or DEFAULT_URL).rstrip("/")
+        if "uni005eu5.fusionsolar.huawei.com" in url:
+            url = DEFAULT_URL
+        self.base_url = url
         self.username = username
         self.password = password
         self.session = requests.Session()
-        self.session.headers.update({"Content-Type": "application/json"})
+        self.session.headers.update({
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        })
 
     def login(self) -> bool:
         resp = self.session.post(
@@ -96,7 +102,8 @@ class FusionSolarClient:
         try:
             data = resp.json()
         except ValueError:
-            print(f"[{self.username}] Réponse de login illisible (HTTP {resp.status_code}).")
+            extrait = resp.text[:160].replace("\n", " ")
+            print(f"[{self.username}] Réponse de login illisible (HTTP {resp.status_code}) sur {self.base_url} : {extrait}")
             return False
         if not (resp.ok and data.get("success") and data.get("failCode", 0) == 0):
             print(f"[{self.username}] Échec de connexion API : {data}")
@@ -112,7 +119,7 @@ class FusionSolarClient:
             return False
         self.session.headers["XSRF-TOKEN"] = token
         self.session.headers["X-SRX-TOKEN"] = token
-        print(f"[{self.username}] Connexion à l'API FusionSolar réussie.")
+        print(f"[{self.username}] Connexion à l'API FusionSolar réussie ({self.base_url}).")
         return True
 
     def _post(self, endpoint, payload, retries=3):
@@ -128,7 +135,7 @@ class FusionSolarClient:
                 continue
             if code == 407:                          # quota de fréquence dépassé
                 wait = 30 * (attempt + 1)
-                print(f"Limite de fréquence atteinte, nouvelle tentative dans {wait}s...")
+                print(f"[{self.username}] Limite de fréquence atteinte, nouvelle tentative dans {wait}s...")
                 time.sleep(wait)
                 continue
             raise RuntimeError(f"Erreur API {endpoint} : {data}")
@@ -158,6 +165,17 @@ class FusionSolarClient:
         ts = datetime(any_day.year, any_day.month, any_day.day, 12, tzinfo=TZ)
         payload = {"stationCodes": ",".join(station_codes), "collectTime": int(ts.timestamp() * 1000)}
         return self._post("getKpiStationDay", payload).get("data") or []
+
+    def get_hourly_kpi(self, station_codes, any_day: date):
+        ts = datetime(any_day.year, any_day.month, any_day.day, 0, 0, 0, tzinfo=TZ)
+        payload = {"stationCodes": ",".join(station_codes), "collectTime": int(ts.timestamp() * 1000)}
+        return self._post("getKpiStationHour", payload).get("data") or []
+
+    def get_active_alarms(self, station_codes=None):
+        payload = {"status": 1}
+        if station_codes:
+            payload["stationCodes"] = ",".join(station_codes)
+        return self._post("getAlarmList", payload).get("data") or []
 
 
 def _as_float(value):
@@ -206,7 +224,7 @@ def collect_real(client: FusionSolarClient, since: date, until: date, found_keys
         print(f"[{client.username}] Aucune centrale FusionSolar reconnue sur ce compte.")
         return False
 
-    # Si un site reconnu n'a encore aucun historique en base, on rattrape automatiquement depuis le 01/01
+    # Rattrapage automatique depuis le 01/01 si un site reconnu n'a encore aucune ligne en base
     nouveaux_sites = [key for key, _ in mapping.values() if not site_has_history(key)]
     effective_since = min(since, date(until.year, 1, 1)) if nouveaux_sites else since
     if nouveaux_sites:
