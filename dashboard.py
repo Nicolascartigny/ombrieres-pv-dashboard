@@ -11,14 +11,15 @@ import plotly.express as px
 import plotly.graph_objects as go
 import requests
 import streamlit as st
+
 from config import (
-    DB_PATH,
-    OBJECTIF_ANNUEL_KWH,
-    PUISSANCE_ANNONCEE_KWC,
-    SITES_REF,
-    SMA_LIVE_PATH,
-    TOTAL_KWC,
-    match_site,
+DB_PATH,
+OBJECTIF_ANNUEL_KWH,
+PUISSANCE_ANNONCEE_KWC,
+SITES_REF,
+SMA_LIVE_PATH,
+TOTAL_KWC,
+match_site,
 )
 
 TZ = ZoneInfo("Europe/Paris")
