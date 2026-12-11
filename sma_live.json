@@ -1,9 +1,9 @@
 {
-  "updated_at": "2026-12-11 14:41:13",
+  "updated_at": "2026-12-11 14:47:42",
   "sites": {
     "SMA_CTT_ST_ANDRE": {
       "nom": "CTT Est St-André (SEV)",
-      "puissance_direct_kw": 11.89,
+      "puissance_direct_kw": 10.09,
       "equipements": [
         {
           "nom": "ONDULEUR 01",
