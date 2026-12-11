@@ -449,24 +449,31 @@ if df_direct is not None and not df_direct.empty and site_choisi != "Tous les si
     df_direct = df_direct[df_direct["site"] == site_choisi]
 
 if df_direct is not None and not df_direct.empty:
-    # Dédoublonnage et tri chronologique strict pour éviter tout retour en arrière sur l'axe X
-    df_direct = (
-        df_direct.groupby(["site", "heure"], as_index=False)["puissance_kw"]
-        .max()
-        .sort_values(["heure", "site"], ascending=[True, True])
-    )
-    heures_ordonnees = sorted(df_direct["heure"].unique())
+    # Dédoublonnage, conversion en horodatage réel et filtrage aux heures de journée
+    df_direct = df_direct.groupby(["site", "heure"], as_index=False)["puissance_kw"].max()
+    df_direct["heure_dt"] = pd.to_datetime(date.today().isoformat() + " " + df_direct["heure"])
 
+    actifs_dir = df_direct[df_direct["puissance_kw"] > 0]
+    if not actifs_dir.empty:
+        h_debut = actifs_dir["heure_dt"].min() - pd.Timedelta(minutes=30)
+        h_fin = actifs_dir["heure_dt"].max() + pd.Timedelta(minutes=30)
+        df_direct = df_direct[(df_direct["heure_dt"] >= h_debut) & (df_direct["heure_dt"] <= h_fin)]
+    else:
+        df_direct = df_direct[(df_direct["heure"] >= "07:00") & (df_direct["heure"] <= "20:00")]
+
+    df_direct = df_direct.sort_values(["heure_dt", "site"], ascending=[True, True])
+
+if df_direct is not None and not df_direct.empty:
     fig_direct = px.line(
         df_direct,
-        x="heure",
+        x="heure_dt",
         y="puissance_kw",
         color="site",
         color_discrete_map=COULEURS,
-        category_orders={"heure": heures_ordonnees},
         markers=True,
-        labels={"puissance_kw": "Puissance (kW)", "heure": "", "site": "Site"},
+        labels={"puissance_kw": "Puissance (kW)", "heure_dt": "", "site": "Site"},
     )
+    fig_direct.update_xaxes(tickformat="%H:%M", hoverformat="%H:%M")
     fig_direct.update_traces(line=dict(width=2.5), marker=dict(size=5))
     fig_direct.update_layout(
         margin=dict(t=30, b=10),
@@ -474,7 +481,7 @@ if df_direct is not None and not df_direct.empty:
         hovermode="x unified",
     )
     st.plotly_chart(fig_direct, width="stretch")
-    note_direct = "Données FusionSolar actualisées toutes les 10 min."
+    note_direct = "Données FusionSolar (pas horaire, délai 1 à 2 h) et SMA ennexOS (pas 15 min)."
     if sma_updated_label:
         note_direct += f" Dernier relevé SMA à {sma_updated_label}."
     st.caption(note_direct)
