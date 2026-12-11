@@ -277,8 +277,98 @@ if site_choisi != "Tous les sites":
     df = df[df["site"] == site_choisi]
 
 dfy = df[df["date"].dt.year == annee]
+sites_actifs = dfy["site"].unique() if not dfy.empty else []
 
-if dfy.empty:
+# --- KPI & MAINTENANCE (si données historiques présentes) ---
+if not dfy.empty:
+    objectif_annuel_mwh = sum(OBJECTIFS_PAR_SITE.get(site, 0) for site in sites_actifs)
+    OBJECTIF_ANNUEL_KWH = objectif_annuel_mwh * 1000
+
+    df_ytd_global = (
+        dfy.groupby("site", as_index=False)["kwh_produits"]
+        .sum()
+        .sort_values("kwh_produits", ascending=False)
+    )
+    ordre_sites = df_ytd_global["site"].tolist()
+
+    if (dfy["source"] == "mock").any():
+        st.info("Données de démonstration (mode MOCK) : renseignez les identifiants API pour les données réelles.")
+
+    dernier_jour = dfy["date"].max()
+    veille = dernier_jour - timedelta(days=1)
+
+    jour_df = dfy[dfy["date"] == dernier_jour]
+    veille_df = dfy[dfy["date"] == veille]
+    prod_jour = jour_df["kwh_produits"].sum()
+    prod_veille = veille_df["kwh_produits"].sum()
+    delta_jour = prod_jour - prod_veille
+
+    mois_courant = dernier_jour.month
+    mois_df = dfy[dfy["date"].dt.month == mois_courant]
+    prod_mois = mois_df["kwh_produits"].sum()
+
+    mois_prec_df = dfy[dfy["date"].dt.month == (mois_courant - 1)] if mois_courant > 1 else pd.DataFrame()
+    prod_mois_prec = mois_prec_df["kwh_produits"].sum() if not mois_prec_df.empty else 0.0
+    delta_mois_mwh = (prod_mois - prod_mois_prec) / 1000
+
+    total_annee = dfy["kwh_produits"].sum()
+    taux = (total_annee / OBJECTIF_ANNUEL_KWH) if OBJECTIF_ANNUEL_KWH > 0 else 0.0
+
+    mois_df_rev = mois_df.assign(
+        rev=(mois_df["kwh_produits"] / 1000) * mois_df["site"].map(lambda s: TARIFS.get(s, 95.0))
+    )
+    rev_mois = mois_df_rev["rev"].sum()
+    if not mois_prec_df.empty:
+        mois_prec_rev = mois_prec_df.assign(
+            rev=(mois_prec_df["kwh_produits"] / 1000) * mois_prec_df["site"].map(lambda s: TARIFS.get(s, 95.0))
+        )
+        rev_mois_prec = mois_prec_rev["rev"].sum()
+    else:
+        rev_mois_prec = 0.0
+    delta_rev_mois = rev_mois - rev_mois_prec
+
+    k1, k2, k3, k4, k5 = st.columns(5)
+    k1.metric(
+        f"Prod. du jour ({dernier_jour:%d/%m})",
+        f"{fmt(prod_jour)} kWh",
+        f"{'+' if delta_jour >= 0 else ''}{fmt(delta_jour)} kWh",
+    )
+    k2.metric(
+        f"Prod. de {MOIS[mois_courant - 1].lower()}",
+        f"{fmt(prod_mois / 1000, 1)} MWh",
+        f"{'+' if delta_mois_mwh >= 0 else ''}{fmt(delta_mois_mwh, 1)} MWh",
+    )
+    k3.metric(
+        "Prod. de l'année",
+        f"{fmt(total_annee / 1000, 1)} MWh",
+    )
+    k4.metric(
+        f"Rémunération ({MOIS[mois_courant - 1].lower()})",
+        f"{fmt(rev_mois)} €",
+        f"{'+' if delta_rev_mois >= 0 else ''}{fmt(delta_rev_mois)} €",
+    )
+    k5.metric(
+        "Taux de réalisation",
+        f"{fmt(taux * 100, 1)} %",
+        f"{fmt(total_annee / 1000, 1)} / {fmt(objectif_annuel_mwh, 0)} MWh",
+    )
+
+    alarmes = get_alarmes_actives()
+    if alarmes:
+        details = ", ".join(f"{a['site']} ({a['equipement']})" for a in alarmes)
+        st.error(f"🚨 **Attention :** {len(alarmes)} alerte(s) technique(s) active(s) : {details}")
+    else:
+        st.success("✅ **État du parc :** Tous les onduleurs et centrales fonctionnent normalement (aucun défaut actif).")
+
+    sites_attente = [
+        s["nom"] for s in SITES_REF.values()
+        if not s.get("api_active", True) and s["nom"] not in sites_actifs
+    ]
+    if sites_attente and site_choisi == "Tous les sites":
+        st.info(f"ℹ️ Installations en service en attente de raccordement API : {', '.join(sites_attente)}")
+
+    st.divider()
+else:
     cfg_vide = SITE_CFG_PAR_NOM.get(site_choisi, {})
     fab = cfg_vide.get("fabricant", "").upper()
     if cfg_vide and not cfg_vide.get("api_active", True):
@@ -286,99 +376,21 @@ if dfy.empty:
             f"🔌 **{site_choisi}** — Installation **en service** (supervision **{fab}**).\n\n"
             f"La remontée automatique est en attente des clés API {fab}."
         )
+        st.stop()
+    elif cfg_vide:
+        f1, f2, f3, f4 = st.columns(4)
+        f1.metric("Type d'installation", cfg_vide.get("categorie", "Ombrière"))
+        f2.metric("Puissance installée", f"{fmt(float(cfg_vide.get('kwc', 0)), 1)} kWc")
+        f3.metric("Objectif annuel", f"{fmt(float(cfg_vide.get('objectif_mwh', 0)), 1)} MWh")
+        f4.metric("Tarif de valorisation", f"{fmt(float(cfg_vide.get('tarif_eur_mwh', 95.0)), 1)} €/MWh")
+        st.info(
+            f"ℹ️ **{site_choisi}** est bien raccordée à l'API **{fab}** (courbe en direct ci-dessous). "
+            "L'historique journalier sera chargé lors de la prochaine exécution de la collecte GitHub Actions."
+        )
+        st.divider()
     else:
         st.info(f"Aucune donnée enregistrée en base pour **{site_choisi}** sur l'année **{annee}**.")
-    st.stop()
-
-sites_actifs = dfy["site"].unique()
-objectif_annuel_mwh = sum(OBJECTIFS_PAR_SITE.get(site, 0) for site in sites_actifs)
-OBJECTIF_ANNUEL_KWH = objectif_annuel_mwh * 1000
-
-df_ytd_global = (
-    dfy.groupby("site", as_index=False)["kwh_produits"]
-    .sum()
-    .sort_values("kwh_produits", ascending=False)
-)
-ordre_sites = df_ytd_global["site"].tolist()
-
-if (dfy["source"] == "mock").any():
-    st.info("Données de démonstration (mode MOCK) : renseignez les identifiants API pour les données réelles.")
-
-# ---------------------------------------------------------------- KPI & MAINTENANCE
-dernier_jour = dfy["date"].max()
-veille = dernier_jour - timedelta(days=1)
-
-jour_df = dfy[dfy["date"] == dernier_jour]
-veille_df = dfy[dfy["date"] == veille]
-prod_jour = jour_df["kwh_produits"].sum()
-prod_veille = veille_df["kwh_produits"].sum()
-delta_jour = prod_jour - prod_veille
-
-mois_courant = dernier_jour.month
-mois_df = dfy[dfy["date"].dt.month == mois_courant]
-prod_mois = mois_df["kwh_produits"].sum()
-
-mois_prec_df = dfy[dfy["date"].dt.month == (mois_courant - 1)] if mois_courant > 1 else pd.DataFrame()
-prod_mois_prec = mois_prec_df["kwh_produits"].sum() if not mois_prec_df.empty else 0.0
-delta_mois_mwh = (prod_mois - prod_mois_prec) / 1000
-
-total_annee = dfy["kwh_produits"].sum()
-taux = (total_annee / OBJECTIF_ANNUEL_KWH) if OBJECTIF_ANNUEL_KWH > 0 else 0.0
-
-mois_df_rev = mois_df.assign(
-    rev=(mois_df["kwh_produits"] / 1000) * mois_df["site"].map(lambda s: TARIFS.get(s, 95.0))
-)
-rev_mois = mois_df_rev["rev"].sum()
-if not mois_prec_df.empty:
-    mois_prec_rev = mois_prec_df.assign(
-        rev=(mois_prec_df["kwh_produits"] / 1000) * mois_prec_df["site"].map(lambda s: TARIFS.get(s, 95.0))
-    )
-    rev_mois_prec = mois_prec_rev["rev"].sum()
-else:
-    rev_mois_prec = 0.0
-delta_rev_mois = rev_mois - rev_mois_prec
-
-k1, k2, k3, k4, k5 = st.columns(5)
-k1.metric(
-    f"Prod. du jour ({dernier_jour:%d/%m})",
-    f"{fmt(prod_jour)} kWh",
-    f"{'+' if delta_jour >= 0 else ''}{fmt(delta_jour)} kWh",
-)
-k2.metric(
-    f"Prod. de {MOIS[mois_courant - 1].lower()}",
-    f"{fmt(prod_mois / 1000, 1)} MWh",
-    f"{'+' if delta_mois_mwh >= 0 else ''}{fmt(delta_mois_mwh, 1)} MWh",
-)
-k3.metric(
-    "Prod. de l'année",
-    f"{fmt(total_annee / 1000, 1)} MWh",
-)
-k4.metric(
-    f"Rémunération ({MOIS[mois_courant - 1].lower()})",
-    f"{fmt(rev_mois)} €",
-    f"{'+' if delta_rev_mois >= 0 else ''}{fmt(delta_rev_mois)} €",
-)
-k5.metric(
-    "Taux de réalisation",
-    f"{fmt(taux * 100, 1)} %",
-    f"{fmt(total_annee / 1000, 1)} / {fmt(objectif_annuel_mwh, 0)} MWh",
-)
-
-alarmes = get_alarmes_actives()
-if alarmes:
-    details = ", ".join(f"{a['site']} ({a['equipement']})" for a in alarmes)
-    st.error(f"🚨 **Attention :** {len(alarmes)} alerte(s) technique(s) active(s) : {details}")
-else:
-    st.success("✅ **État du parc :** Tous les onduleurs et centrales fonctionnent normalement (aucun défaut actif).")
-
-sites_attente = [
-    s["nom"] for s in SITES_REF.values()
-    if not s.get("api_active", True) and s["nom"] not in sites_actifs
-]
-if sites_attente and site_choisi == "Tous les sites":
-    st.info(f"ℹ️ Installations en service en attente de raccordement API : {', '.join(sites_attente)}")
-
-st.divider()
+        st.stop()
 
 # ---------------------------------------------------------------- 1. Graphique en Direct
 st.subheader("⚡ Puissance en direct (Aujourd'hui)")
@@ -397,7 +409,7 @@ if SMA_LIVE_PATH.exists():
                 for pt in site_info.get("courbe_jour", []):
                     lignes_sma.append({
                         "site": nom_site,
-                        "heure": pt["heure"],
+                        "heure": str(pt["heure"]).strip(),
                         "puissance_kw": float(pt["puissance_kw"]),
                     })
             if lignes_sma:
@@ -420,7 +432,7 @@ if SE_LIVE_PATH.exists():
                 for pt in site_info.get("courbe_jour", []):
                     lignes_se.append({
                         "site": nom_site,
-                        "heure": pt["heure"],
+                        "heure": str(pt["heure"]).strip(),
                         "puissance_kw": float(pt["puissance_kw"]),
                     })
             if lignes_se:
@@ -437,12 +449,21 @@ if df_direct is not None and not df_direct.empty and site_choisi != "Tous les si
     df_direct = df_direct[df_direct["site"] == site_choisi]
 
 if df_direct is not None and not df_direct.empty:
+    # Dédoublonnage et tri chronologique strict pour éviter tout retour en arrière sur l'axe X
+    df_direct = (
+        df_direct.groupby(["site", "heure"], as_index=False)["puissance_kw"]
+        .max()
+        .sort_values(["heure", "site"], ascending=[True, True])
+    )
+    heures_ordonnees = sorted(df_direct["heure"].unique())
+
     fig_direct = px.line(
         df_direct,
         x="heure",
         y="puissance_kw",
         color="site",
         color_discrete_map=COULEURS,
+        category_orders={"heure": heures_ordonnees},
         markers=True,
         labels={"puissance_kw": "Puissance (kW)", "heure": "", "site": "Site"},
     )
@@ -460,6 +481,9 @@ if df_direct is not None and not df_direct.empty:
 else:
     msg = direct_err or "Aucune mesure disponible pour le périmètre sélectionné aujourd'hui."
     st.info(f"Les données horaires en direct sont indisponibles pour le moment. {msg}")
+
+if dfy.empty:
+    st.stop()
 
 st.divider()
 
