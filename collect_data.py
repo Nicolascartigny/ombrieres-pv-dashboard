@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collecte la production quotidienne des centrales PV (FusionSolar + SMA ennexOS)
+"""Collecte la production quotidienne des centrales PV (FusionSolar multi-comptes + SMA)
 et l'enregistre dans SQLite. Sans identifiants (ou avec --mock) : données de démonstration.
 
 Usage :
@@ -69,6 +69,15 @@ def purge_mock():
         print(f"{n} lignes de démonstration supprimées (remplacées par les données réelles).")
 
 
+def site_has_history(site_key: str) -> bool:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM production_journaliere WHERE site_key = ? AND source != 'mock'",
+            (site_key,),
+        ).fetchone()
+    return bool(row and row[0] > 0)
+
+
 # --------------------------------------------------------------------------- API FusionSolar
 class FusionSolarClient:
     def __init__(self, base_url, username, password):
@@ -87,10 +96,10 @@ class FusionSolarClient:
         try:
             data = resp.json()
         except ValueError:
-            print(f"Réponse de login illisible (HTTP {resp.status_code}). Vérifiez FUSIONSOLAR_URL.")
+            print(f"[{self.username}] Réponse de login illisible (HTTP {resp.status_code}).")
             return False
         if not (resp.ok and data.get("success") and data.get("failCode", 0) == 0):
-            print(f"Échec de connexion API : {data}")
+            print(f"[{self.username}] Échec de connexion API : {data}")
             return False
         token = (
             resp.headers.get("xsrf-token")
@@ -99,11 +108,11 @@ class FusionSolarClient:
             or self.session.cookies.get("XSRF-TOKEN")
         )
         if not token:
-            print("Connexion acceptée mais aucun jeton XSRF reçu.")
+            print(f"[{self.username}] Connexion acceptée mais aucun jeton XSRF reçu.")
             return False
         self.session.headers["XSRF-TOKEN"] = token
         self.session.headers["X-SRX-TOKEN"] = token
-        print("Connexion à l'API FusionSolar réussie.")
+        print(f"[{self.username}] Connexion à l'API FusionSolar réussie.")
         return True
 
     def _post(self, endpoint, payload, retries=3):
@@ -150,22 +159,6 @@ class FusionSolarClient:
         payload = {"stationCodes": ",".join(station_codes), "collectTime": int(ts.timestamp() * 1000)}
         return self._post("getKpiStationDay", payload).get("data") or []
 
-    def get_hourly_kpi(self, station_codes, any_day: date):
-        """Récupère la courbe de puissance horaire/infra-journalière du jour."""
-        ts = datetime(any_day.year, any_day.month, any_day.day, 0, 0, 0, tzinfo=TZ)
-        payload = {
-            "stationCodes": ",".join(station_codes),
-            "collectTime": int(ts.timestamp() * 1000),
-        }
-        return self._post("getKpiStationHour", payload).get("data") or []
-
-    def get_active_alarms(self, station_codes=None):
-        """Récupère la liste des alarmes actives."""
-        payload = {"status": 1}
-        if station_codes:
-            payload["stationCodes"] = ",".join(station_codes)
-        return self._post("getAlarmList", payload).get("data") or []
-
 
 def _as_float(value):
     try:
@@ -181,7 +174,21 @@ def months_between(start: date, end: date):
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
 
 
-def collect_real(client, since: date, until: date) -> bool:
+def get_fusionsolar_accounts() -> list[tuple[str, str]]:
+    """Retourne la liste des couples (username, password) FusionSolar configurés."""
+    comptes = []
+    paires = [
+        (os.getenv("FUSIONSOLAR_USER") or "", os.getenv("FUSIONSOLAR_PASSWORD") or os.getenv("FUSIONSOLAR_PASS") or ""),
+        (os.getenv("FUSIONSOLAR_USER_2") or "", os.getenv("FUSIONSOLAR_PASSWORD_2") or ""),
+    ]
+    for user, pwd in paires:
+        user, pwd = user.strip(), pwd.strip()
+        if user and pwd and not user.startswith("votre_") and not pwd.startswith("votre_"):
+            comptes.append((user, pwd))
+    return comptes
+
+
+def collect_real(client: FusionSolarClient, since: date, until: date, found_keys: set[str]) -> bool:
     stations = client.get_stations()
     mapping = {}
     for s in stations:
@@ -190,29 +197,29 @@ def collect_real(client, since: date, until: date) -> bool:
         key = match_site(nom)
         if key and code:
             mapping[code] = (key, nom)
-            print(f"Centrale reconnue : {nom} -> {SITES_REF[key]['nom']}")
+            found_keys.add(key)
+            print(f"[{client.username}] Centrale reconnue : {nom} -> {SITES_REF[key]['nom']}")
         else:
-            print(f"Centrale ignorée (hors périmètre) : {nom or s}")
+            print(f"[{client.username}] Centrale ignorée (hors périmètre) : {nom or s}")
 
-    sites_fs = {
-        k for k, cfg in SITES_REF.items()
-        if cfg.get("fabricant", "fusionsolar") == "fusionsolar"
-    }
-    manquants = sites_fs - {k for k, _ in mapping.values()}
-    if manquants:
-        print(f"Attention, sites non trouvés dans FusionSolar : {', '.join(sorted(manquants))}")
     if not mapping:
-        print("Aucune centrale FusionSolar reconnue. Ajustez les 'aliases' dans config.py.")
+        print(f"[{client.username}] Aucune centrale FusionSolar reconnue sur ce compte.")
         return False
 
+    # Si un site reconnu n'a encore aucun historique en base, on rattrape automatiquement depuis le 01/01
+    nouveaux_sites = [key for key, _ in mapping.values() if not site_has_history(key)]
+    effective_since = min(since, date(until.year, 1, 1)) if nouveaux_sites else since
+    if nouveaux_sites:
+        print(f"[{client.username}] Rattrapage historique depuis {effective_since} pour : {', '.join(nouveaux_sites)}")
+
     records = []
-    for first_of_month in months_between(since, until):
+    for first_of_month in months_between(effective_since, until):
         for item in client.get_daily_kpi(list(mapping), first_of_month):
             code = item.get("stationCode") or item.get("plantCode")
             if code not in mapping:
                 continue
             jour = datetime.fromtimestamp(item["collectTime"] / 1000, TZ).date()
-            if not (since <= jour <= until):
+            if not (effective_since <= jour <= until):
                 continue
             kpi = item.get("dataItemMap") or {}
             kwh = _as_float(kpi.get("inverter_power"))
@@ -226,7 +233,7 @@ def collect_real(client, since: date, until: date) -> bool:
         time.sleep(2)
 
     if not records:
-        print("Aucune donnée journalière renvoyée par l'API FusionSolar.")
+        print(f"[{client.username}] Aucune donnée journalière renvoyée par l'API FusionSolar.")
         return False
     purge_mock()
     save_records(records)
@@ -235,7 +242,6 @@ def collect_real(client, since: date, until: date) -> bool:
 
 # --------------------------------------------------------------------------- mode MOCK
 def mock_ratio(jour: date, site_key: str) -> float:
-    """kWh/kWc réaliste : saison (Anjou ~1 070 kWh/kWc/an), météo commune, facteur site."""
     doy = jour.timetuple().tm_yday
     saison = 2.95 + 2.15 * math.sin(2 * math.pi * (doy - 80) / 365)
     meteo = 0.3 + 1.4 * random.Random(jour.isoformat()).betavariate(2, 2)
@@ -278,24 +284,32 @@ def main() -> int:
     today = datetime.now(TZ).date()
 
     base_url = os.getenv("FUSIONSOLAR_URL") or DEFAULT_URL
-    user = os.getenv("FUSIONSOLAR_USER") or ""
-    password = os.getenv("FUSIONSOLAR_PASSWORD") or os.getenv("FUSIONSOLAR_PASS") or ""
-    fs_creds_ok = bool(user and password) and not user.startswith("votre_") and not password.startswith("votre_")
+    fs_comptes = get_fusionsolar_accounts()
     sma_creds_ok = bool(os.getenv("SMA_EMAIL") and os.getenv("SMA_PASSWORD"))
 
-    if args.mock or os.getenv("MOCK") == "1" or (not fs_creds_ok and not sma_creds_ok):
+    if args.mock or os.getenv("MOCK") == "1" or (not fs_comptes and not sma_creds_ok):
         print("Mode DÉMONSTRATION : données simulées (identifiants API non renseignés).")
         collect_mock(args.since or date(today.year, 1, 1), today)
         return 0
 
     since = args.since or (today - timedelta(days=max(args.days, 1) - 1))
 
-    # 1. Collecte FusionSolar
+    # 1. Collecte FusionSolar (sur tous les comptes configurés)
     fs_ok = False
-    if fs_creds_ok:
+    found_keys: set[str] = set()
+    for user, password in fs_comptes:
         client = FusionSolarClient(base_url, user, password)
         if client.login():
-            fs_ok = collect_real(client, since, today)
+            if collect_real(client, since, today, found_keys):
+                fs_ok = True
+
+    sites_fs = {
+        k for k, cfg in SITES_REF.items()
+        if cfg.get("fabricant") == "fusionsolar"
+    }
+    manquants = sites_fs - found_keys
+    if manquants:
+        print(f"Attention, sites non trouvés dans FusionSolar : {', '.join(sorted(manquants))}")
 
     # 2. Collecte SMA (ennexOS Sunny Portal)
     sma_ok = False
@@ -305,6 +319,13 @@ def main() -> int:
         sma_ok = True
     except Exception as e:
         print(f"[SMA] Échec collecte SMA (non bloquant pour FusionSolar) : {e}")
+
+    # 3. Collecte SolarEdge (si configurée)
+    try:
+        from solaredge_collector import collecter_solaredge
+        collecter_solaredge()
+    except Exception:
+        pass
 
     return 0 if (fs_ok or sma_ok) else 1
 
