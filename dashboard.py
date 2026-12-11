@@ -32,15 +32,27 @@ LOGO_PATH = Path(__file__).resolve().parent / "logo_mauges.png"
 COULEURS = dict(zip([s["nom"] for s in SITES_REF.values()], px.colors.qualitative.Set2))
 SITE_CFG_PAR_NOM = {s["nom"]: s for s in SITES_REF.values()}
 OBJECTIFS_PAR_SITE = {s["nom"]: float(s.get("objectif_mwh", 0)) for s in SITES_REF.values()}
-OBJECTIFS_PAR_SITE["Déchèterie St Germain (SEV)"] = 22.5
+OBJECTIFS_PAR_SITE.setdefault("Déchèterie St Germain (SEV)", 22.5)
+OBJECTIFS_PAR_SITE.setdefault("Déchèterie St Germain", 22.5)
+
 TARIFS = {s["nom"]: float(s.get("tarif_eur_mwh", 95.0)) for s in SITES_REF.values()}
-TARIFS["Déchèterie St Germain (SEV)"] = 95.0
+TARIFS.setdefault("Déchèterie St Germain (SEV)", 95.0)
+TARIFS.setdefault("Déchèterie St Germain", 95.0)
 
 st.set_page_config(page_title="Suivi Installations PV · Mauges Énergies", page_icon="⚡", layout="wide")
 
 
 def fmt(x, nd=0):
     return f"{x:,.{nd}f}".replace(",", "\u00a0").replace(".", ",")
+
+
+def _get_secret(key: str, default=None):
+    try:
+        if key in st.secrets:
+            return st.secrets[key]
+    except Exception:
+        pass
+    return os.getenv(key, default)
 
 
 @st.cache_data(ttl=600)
@@ -77,10 +89,10 @@ def perf_par_site(d):
 # =====================================================================
 # FONCTIONS DE RÉCUPÉRATION EN DIRECT (FUSIONSOLAR MULTI-COMPTES & SMA)
 # =====================================================================
-FS_USER = st.secrets.get("FUSIONSOLAR_USER", os.getenv("FUSIONSOLAR_USER"))
-FS_PASS = st.secrets.get("FUSIONSOLAR_PASSWORD", os.getenv("FUSIONSOLAR_PASSWORD"))
-FS_USER_2 = st.secrets.get("FUSIONSOLAR_USER_2", os.getenv("FUSIONSOLAR_USER_2"))
-FS_PASS_2 = st.secrets.get("FUSIONSOLAR_PASSWORD_2", os.getenv("FUSIONSOLAR_PASSWORD_2"))
+FS_USER = _get_secret("FUSIONSOLAR_USER")
+FS_PASS = _get_secret("FUSIONSOLAR_PASSWORD")
+FS_USER_2 = _get_secret("FUSIONSOLAR_USER_2")
+FS_PASS_2 = _get_secret("FUSIONSOLAR_PASSWORD_2")
 FS_URL = "https://eu5.fusionsolar.huawei.com"
 
 
@@ -183,8 +195,8 @@ def get_alarmes_actives():
 
 def declencher_collecte_github():
     """Envoie un ordre workflow_dispatch à GitHub Actions pour lancer la collecte."""
-    gh_token = st.secrets.get("GITHUB_TOKEN", os.getenv("GITHUB_TOKEN"))
-    gh_repo = st.secrets.get("GITHUB_REPO", os.getenv("GITHUB_REPO", "Nicolascartigny/ombrieres-pv-dashboard"))
+    gh_token = _get_secret("GITHUB_TOKEN")
+    gh_repo = _get_secret("GITHUB_REPO", "Nicolascartigny/ombrieres-pv-dashboard")
     if not gh_token:
         return False, "Secret `GITHUB_TOKEN` absent (seules les données FusionSolar ont été actualisées)."
 
@@ -320,7 +332,6 @@ delta_mois_mwh = (prod_mois - prod_mois_prec) / 1000
 total_annee = dfy["kwh_produits"].sum()
 taux = (total_annee / OBJECTIF_ANNUEL_KWH) if OBJECTIF_ANNUEL_KWH > 0 else 0.0
 
-# Rémunération du mois en cours et delta vs mois précédent
 mois_df_rev = mois_df.assign(
     rev=(mois_df["kwh_produits"] / 1000) * mois_df["site"].map(lambda s: TARIFS.get(s, 95.0))
 )
@@ -430,3 +441,400 @@ if SE_LIVE_PATH.exists():
         pass
 
 if df_direct is not None and not df_direct.empty and site_choisi != "Tous les sites":
+    df_direct = df_direct[df_direct["site"] == site_choisi]
+
+if df_direct is not None and not df_direct.empty:
+    fig_direct = px.line(
+        df_direct,
+        x="heure",
+        y="puissance_kw",
+        color="site",
+        color_discrete_map=COULEURS,
+        markers=True,
+        labels={"puissance_kw": "Puissance (kW)", "heure": "", "site": "Site"},
+    )
+    fig_direct.update_traces(line=dict(width=2.5), marker=dict(size=5))
+    fig_direct.update_layout(
+        margin=dict(t=30, b=10),
+        legend=dict(orientation="h", y=-0.25, title=None),
+        hovermode="x unified",
+    )
+    st.plotly_chart(fig_direct, width="stretch")
+    note_direct = "Données FusionSolar actualisées toutes les 10 min."
+    if sma_updated_label:
+        note_direct += f" Dernier relevé SMA à {sma_updated_label}."
+    st.caption(note_direct)
+else:
+    msg = direct_err or "Aucune mesure disponible pour le périmètre sélectionné aujourd'hui."
+    st.info(f"Les données horaires en direct sont indisponibles pour le moment. {msg}")
+
+st.divider()
+
+# ---------------------------------------------------------------- 2 & 3. Vue globale vs Fiche site
+if site_choisi == "Tous les sites":
+    g2, g3 = st.columns(2)
+    with g2:
+        st.subheader("Performance spécifique par site")
+        perf = perf_par_site(dfy).sort_values("kwh_kwc_j", ascending=False)
+        moyenne = perf["kwh"].sum() / (perf["kwc"] * perf["jours"]).sum()
+        fig2 = px.bar(
+            perf,
+            x="site",
+            y="kwh_kwc_j",
+            color="site",
+            text_auto=".2f",
+            color_discrete_map=COULEURS,
+            labels={"kwh_kwc_j": "kWh/kWc/jour", "site": ""},
+        )
+        fig2.add_hline(y=moyenne, line_dash="dash", line_color="gray", annotation_text=f"Moyenne : {fmt(moyenne, 2)}")
+        fig2.update_layout(showlegend=False, margin=dict(t=30, b=10))
+        st.plotly_chart(fig2, width="stretch")
+
+    with g3:
+        st.subheader("Répartition mensuelle par site")
+        mensuel = (
+            dfy.assign(mois=dfy["date"].dt.month)
+            .groupby(["mois", "site"], as_index=False)["kwh_produits"]
+            .sum()
+        )
+        mensuel["MWh"] = mensuel["kwh_produits"] / 1000
+        mensuel["Mois"] = mensuel["mois"].map(lambda m: MOIS[m - 1])
+        fig3 = px.bar(
+            mensuel,
+            x="Mois",
+            y="MWh",
+            color="site",
+            barmode="stack",
+            category_orders={"Mois": MOIS},
+            color_discrete_map=COULEURS,
+            labels={"site": "Site"},
+        )
+        fig3.update_layout(margin=dict(t=30, b=10), legend=dict(orientation="h", y=-0.25, title=None))
+        st.plotly_chart(fig3, width="stretch")
+else:
+    cfg_site = SITE_CFG_PAR_NOM.get(site_choisi, {})
+    kwc_s = float(cfg_site.get("kwc", dfy["kwc"].iloc[0]))
+    tarif_s = TARIFS.get(site_choisi, 95.0)
+    cat_s = cfg_site.get("categorie", "Ombrière")
+
+    f1, f2, f3, f4 = st.columns(4)
+    f1.metric("Type d'installation", cat_s)
+    f2.metric("Puissance installée", f"{fmt(kwc_s, 1)} kWc")
+    f3.metric("Objectif annuel", f"{fmt(objectif_annuel_mwh, 1)} MWh")
+    f4.metric("Tarif de valorisation", f"{fmt(tarif_s, 1)} €/MWh")
+
+    st.subheader(f"Production journalière — {site_choisi}")
+    fig_jour = px.bar(
+        dfy.sort_values("date"),
+        x="date",
+        y="kwh_produits",
+        color_discrete_sequence=[COULEURS.get(site_choisi, "#10B981")],
+        labels={"date": "", "kwh_produits": "Production (kWh)"},
+    )
+    fig_jour.update_layout(margin=dict(t=20, b=10), showlegend=False)
+    st.plotly_chart(fig_jour, width="stretch")
+
+st.divider()
+
+# ---------------------------------------------------------------- 4. Production totale depuis début d'année
+if site_choisi == "Tous les sites":
+    st.subheader("📈 Production totale par site depuis le début de l'année")
+    df_ytd = dfy.groupby("site", as_index=False)["kwh_produits"].sum().sort_values("kwh_produits", ascending=False)
+    df_ytd["MWh_label"] = df_ytd["kwh_produits"].apply(lambda x: f"{fmt(x / 1000, 1)} MWh")
+    fig_ytd = px.bar(
+        df_ytd,
+        x="site",
+        y="kwh_produits",
+        color="site",
+        text="MWh_label",
+        color_discrete_map=COULEURS,
+        labels={"kwh_produits": "Production totale (kWh)", "site": ""},
+    )
+    fig_ytd.update_traces(texttemplate="%{text}", textposition="outside")
+    fig_ytd.update_layout(showlegend=False, margin=dict(t=30, b=10))
+    st.plotly_chart(fig_ytd, width="stretch")
+    st.divider()
+
+# ---------------------------------------------------------------- 5. Rémunération mensuelle et cumulée
+st.subheader("💶 Rémunération mensuelle et totale depuis le début de l'année")
+df_rem = dfy.copy()
+df_rem["mois_idx"] = df_rem["date"].dt.month
+df_rem_mensuel = df_rem.groupby(["mois_idx", "site"], as_index=False)["kwh_produits"].sum()
+df_rem_mensuel["MWh"] = df_rem_mensuel["kwh_produits"] / 1000
+df_rem_mensuel["Tarif (€/MWh)"] = df_rem_mensuel["site"].map(lambda s: TARIFS.get(s, 95.0))
+df_rem_mensuel["Revenus (€)"] = df_rem_mensuel["MWh"] * df_rem_mensuel["Tarif (€/MWh)"]
+df_rem_mensuel["Mois"] = df_rem_mensuel["mois_idx"].apply(lambda x: MOIS[x - 1])
+df_rem_mensuel["label_visuel"] = df_rem_mensuel["Revenus (€)"].apply(lambda x: f"{x:,.0f} €".replace(",", " "))
+
+fig_rem_mensuel = px.bar(
+    df_rem_mensuel,
+    x="Mois",
+    y="Revenus (€)",
+    color="site",
+    text="label_visuel",
+    category_orders={"Mois": MOIS, "site": ordre_sites},
+    color_discrete_map=COULEURS,
+    labels={"Revenus (€)": "Revenus générés (€)", "Mois": "", "site": "Site"},
+)
+fig_rem_mensuel.update_traces(
+    texttemplate="<b>%{text}</b>",
+    textposition="inside",
+    insidetextanchor="middle",
+    textfont_color="white",
+)
+afficher_legende = site_choisi == "Tous les sites"
+fig_rem_mensuel.update_layout(showlegend=afficher_legende, margin=dict(t=30, b=10))
+st.plotly_chart(fig_rem_mensuel, width="stretch")
+
+total_revenus = df_rem_mensuel["Revenus (€)"].sum()
+titre_total_rev = "💰 Total généré depuis le début de l'année"
+if site_choisi != "Tous les sites":
+    titre_total_rev += f" - {site_choisi}"
+
+st.metric(label=titre_total_rev, value=f"{total_revenus:,.0f} €".replace(",", " "))
+
+if site_choisi == "Tous les sites":
+    cat_par_nom = {s["nom"]: s.get("categorie", "Ombrière") for s in SITES_REF.values()}
+    df_rem_mensuel["Categorie"] = df_rem_mensuel["site"].map(lambda s: cat_par_nom.get(s, "Ombrière"))
+
+    rev_ombrieres = df_rem_mensuel.loc[df_rem_mensuel["Categorie"] == "Ombrière", "Revenus (€)"].sum()
+    rev_toitures = df_rem_mensuel.loc[df_rem_mensuel["Categorie"] == "Toiture", "Revenus (€)"].sum()
+
+    part_omb = (rev_ombrieres / total_revenus * 100) if total_revenus > 0 else 0
+    part_toi = (rev_toitures / total_revenus * 100) if total_revenus > 0 else 0
+
+    col_omb, col_toi = st.columns(2)
+    col_omb.metric(
+        label="⚡ Ombrières",
+        value=f"{rev_ombrieres:,.0f} €".replace(",", " "),
+        delta=f"{fmt(part_omb, 1)} % du total",
+        delta_color="off",
+    )
+    col_toi.metric(
+        label="🏢 Toitures",
+        value=f"{rev_toitures:,.0f} €".replace(",", " "),
+        delta=f"{fmt(part_toi, 1)} % du total",
+        delta_color="off",
+    )
+
+st.divider()
+
+# ---------------------------------------------------------------- 6. Comparaison Réel vs Prévisionnel (Global & par site)
+titre_comp = "🎯 Production réelle vs prévisionnelle"
+if site_choisi != "Tous les sites":
+    titre_comp += f" — {site_choisi}"
+st.subheader(titre_comp)
+
+if objectif_annuel_mwh <= 0:
+    st.info("Aucun objectif prévisionnel annuel renseigné pour ce périmètre.")
+else:
+    REPARTITION_MENSUELLE = [0.02, 0.05, 0.09, 0.11, 0.13, 0.14, 0.15, 0.13, 0.10, 0.05, 0.02, 0.01]
+
+    def _fmt_ecart_pct(val: float) -> str:
+        val = 0.0 if abs(val) < 0.05 else val
+        signe = "+" if val > 0 else ""
+        return f"{signe}{fmt(val, 1)} %"
+
+    def _fmt_ecart_mwh(val: float) -> str:
+        val = 0.0 if abs(val) < 0.05 else val
+        signe = "+" if val > 0 else ""
+        return f"{signe}{fmt(val, 1)} MWh"
+
+    reel_par_mois = (
+        dfy.assign(mois_idx=dfy["date"].dt.month)
+        .groupby("mois_idx")["kwh_produits"]
+        .sum()
+        .div(1000)
+        .to_dict()
+    )
+
+    mois_debut_reel = int(dfy["date"].dt.month.min())
+    mois_max_reel = int(dernier_jour.month)
+
+    lignes_comp = []
+    cumul_prev = 0.0
+    cumul_reel = 0.0
+
+    for idx in range(1, 13):
+        prev_m = objectif_annuel_mwh * REPARTITION_MENSUELLE[idx - 1]
+        reel_m = reel_par_mois.get(idx, 0.0)
+        ecart_m_mwh = reel_m - prev_m
+        ecart_m_pct = (ecart_m_mwh / prev_m * 100) if prev_m > 0 else 0.0
+
+        cumul_prev += prev_m
+        if idx <= mois_max_reel:
+            cumul_reel += reel_m
+            cumul_reel_val = cumul_reel
+            ecart_c_mwh = cumul_reel - cumul_prev
+            ecart_c_pct = (ecart_c_mwh / cumul_prev * 100) if cumul_prev > 0 else 0.0
+        else:
+            cumul_reel_val = None
+            ecart_c_mwh = None
+            ecart_c_pct = None
+
+        lignes_comp.append({
+            "mois_idx": idx,
+            "Mois": MOIS[idx - 1],
+            "Prévisionnel (MWh)": round(prev_m, 1),
+            "Réel (MWh)": round(reel_m, 1),
+            "Écart mois (MWh)": round(ecart_m_mwh, 1) if idx <= mois_max_reel else None,
+            "Écart mois (%)": round(ecart_m_pct, 1) if idx <= mois_max_reel else None,
+            "Cumul Prévisionnel (MWh)": round(cumul_prev, 1),
+            "Cumul Réel (MWh)": round(cumul_reel_val, 1) if cumul_reel_val is not None else None,
+            "Écart cumulé (%)": round(ecart_c_pct, 1) if ecart_c_pct is not None else None,
+        })
+
+    df_comp = pd.DataFrame(lignes_comp)
+
+    col_comp_mens, col_comp_cumul = st.columns(2)
+
+    with col_comp_mens:
+        st.markdown("**📊 Production mensuelle (MWh)**")
+        fig_comp_m = go.Figure()
+        fig_comp_m.add_trace(go.Bar(
+            x=df_comp["Mois"],
+            y=df_comp["Prévisionnel (MWh)"],
+            name="Prévisionnel",
+            marker_color="rgba(148, 163, 184, 0.55)",
+            text=df_comp["Prévisionnel (MWh)"].apply(lambda x: fmt(x, 1)),
+            textposition="outside",
+        ))
+        fig_comp_m.add_trace(go.Bar(
+            x=df_comp["Mois"],
+            y=df_comp["Réel (MWh)"],
+            name="Réel",
+            marker_color="#10B981",
+            text=df_comp["Réel (MWh)"].apply(lambda x: fmt(x, 1) if x > 0 else ""),
+            textposition="outside",
+        ))
+        fig_comp_m.update_layout(
+            barmode="group",
+            margin=dict(t=25, b=10),
+            legend=dict(orientation="h", y=-0.2, title=None),
+            yaxis_title="Production (MWh)",
+            hovermode="x unified",
+        )
+        st.plotly_chart(fig_comp_m, width="stretch")
+
+    with col_comp_cumul:
+        st.markdown("**📈 Trajectoire cumulée sur l'année (MWh)**")
+        fig_comp_c = go.Figure()
+        fig_comp_c.add_trace(go.Scatter(
+            x=df_comp["Mois"],
+            y=df_comp["Cumul Prévisionnel (MWh)"],
+            name="Cumul prévisionnel",
+            mode="lines+markers",
+            line=dict(color="#94A3B8", width=2.5, dash="dash"),
+            marker=dict(size=6),
+        ))
+        fig_comp_c.add_trace(go.Scatter(
+            x=df_comp["Mois"],
+            y=df_comp["Cumul Réel (MWh)"],
+            name="Cumul réel",
+            mode="lines+markers",
+            line=dict(color="#10B981", width=3),
+            marker=dict(size=7),
+            fill="tozeroy",
+            fillcolor="rgba(16, 185, 129, 0.12)",
+        ))
+        fig_comp_c.update_layout(
+            margin=dict(t=25, b=10),
+            legend=dict(orientation="h", y=-0.2, title=None),
+            yaxis_title="Production cumulée (MWh)",
+            hovermode="x unified",
+        )
+        st.plotly_chart(fig_comp_c, width="stretch")
+
+    col_ecart_m, col_ecart_c = st.columns(2)
+
+    with col_ecart_m:
+        ligne_mois_cur = df_comp.loc[df_comp["mois_idx"] == mois_max_reel].iloc[0]
+        ecart_m_cur_pct = float(ligne_mois_cur["Écart mois (%)"])
+        ecart_m_cur_mwh = float(ligne_mois_cur["Écart mois (MWh)"])
+
+        st.metric(
+            label=f"Écart du mois ({MOIS[mois_max_reel - 1]} — en cours)",
+            value=_fmt_ecart_pct(ecart_m_cur_pct),
+            delta=f"{_fmt_ecart_mwh(ecart_m_cur_mwh)} ({fmt(ligne_mois_cur['Réel (MWh)'], 1)} vs {fmt(ligne_mois_cur['Prévisionnel (MWh)'], 1)} MWh prévus)",
+        )
+
+        df_actifs_m = df_comp[(df_comp["mois_idx"] <= mois_max_reel) & (df_comp["Réel (MWh)"] > 0)].copy()
+        if not df_actifs_m.empty:
+            couleurs_ecart = ["#10B981" if v >= 0 else "#EF4444" for v in df_actifs_m["Écart mois (%)"]]
+            fig_ecart_m = go.Figure(go.Bar(
+                x=df_actifs_m["Mois"],
+                y=df_actifs_m["Écart mois (%)"],
+                marker_color=couleurs_ecart,
+                text=df_actifs_m["Écart mois (%)"].apply(_fmt_ecart_pct),
+                textposition="outside",
+            ))
+            fig_ecart_m.add_hline(y=0, line_color="#94A3B8", line_width=1)
+            fig_ecart_m.update_layout(
+                height=230,
+                margin=dict(t=25, b=10),
+                yaxis_title="Écart vs prévu (%)",
+                showlegend=False,
+            )
+            st.plotly_chart(fig_ecart_m, width="stretch")
+
+    with col_ecart_c:
+        ligne_cumul_cur = df_comp.loc[df_comp["mois_idx"] == mois_max_reel].iloc[0]
+        cumul_r_cur = float(ligne_cumul_cur["Cumul Réel (MWh)"])
+        cumul_p_cur = float(ligne_cumul_cur["Cumul Prévisionnel (MWh)"])
+        ecart_c_cur_pct = float(ligne_cumul_cur["Écart cumulé (%)"])
+        ecart_c_cur_mwh = cumul_r_cur - cumul_p_cur
+
+        st.metric(
+            label=f"Écart cumulé depuis janvier (fin {MOIS[mois_max_reel - 1]})",
+            value=_fmt_ecart_pct(ecart_c_cur_pct),
+            delta=f"{_fmt_ecart_mwh(ecart_c_cur_mwh)} ({fmt(cumul_r_cur, 1)} vs {fmt(cumul_p_cur, 1)} MWh prévus)",
+        )
+
+        if mois_debut_reel > 1:
+            prev_depuis_mes = sum(
+                objectif_annuel_mwh * REPARTITION_MENSUELLE[i - 1]
+                for i in range(mois_debut_reel, mois_max_reel + 1)
+            )
+            ecart_mes_mwh = cumul_r_cur - prev_depuis_mes
+            ecart_mes_pct = (ecart_mes_mwh / prev_depuis_mes * 100) if prev_depuis_mes > 0 else 0.0
+
+            st.metric(
+                label=f"Écart depuis mise en service ({MOIS[mois_debut_reel - 1]} → {MOIS[mois_max_reel - 1]})",
+                value=_fmt_ecart_pct(ecart_mes_pct),
+                delta=f"{_fmt_ecart_mwh(ecart_mes_mwh)} ({fmt(cumul_r_cur, 1)} vs {fmt(prev_depuis_mes, 1)} MWh prévus sur la période)",
+            )
+
+    with st.expander("Détail chiffré mois par mois (Prévisionnel vs Réel & Écarts %)"):
+        df_aff = df_comp[[
+            "Mois",
+            "Prévisionnel (MWh)",
+            "Réel (MWh)",
+            "Écart mois (MWh)",
+            "Écart mois (%)",
+            "Cumul Prévisionnel (MWh)",
+            "Cumul Réel (MWh)",
+            "Écart cumulé (%)",
+        ]].copy()
+        st.dataframe(df_aff, width="stretch", hide_index=True)
+
+    if site_choisi == "Tous les sites":
+        st.caption(
+            f"Objectif annuel cumulé : {fmt(objectif_annuel_mwh, 0)} MWh/an ({len(sites_actifs)} sites actifs), "
+            "réparti mois par mois selon la saisonnalité solaire (de 1 % en déc. à 15 % en juil.)."
+        )
+    else:
+        st.caption(
+            f"Objectif annuel de {site_choisi} : {fmt(objectif_annuel_mwh, 1)} MWh/an, "
+            "réparti mois par mois selon la saisonnalité solaire (de 1 % en déc. à 15 % en juil.)."
+        )
+
+st.divider()
+
+# ---------------------------------------------------------------- 7. Tableau des données
+with st.expander("Données journalières récentes"):
+    recent = dfy.sort_values(["date", "site"], ascending=[False, True])
+    st.dataframe(
+        recent[["date", "site", "kwh_produits", "ratio_kwh_kwc", "source"]].head(120),
+        width="stretch",
+        hide_index=True,
+    )
