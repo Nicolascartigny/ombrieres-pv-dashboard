@@ -21,7 +21,8 @@ RELEVES_MANUELS_PATH = DB_PATH.parent / "releves_manuels.csv"
 SE_LIVE_PATH = DB_PATH.parent / "solaredge_live.json"
 LOGO_PATH = Path(__file__).resolve().parent / "logo_mauges.png"
 
-COULEURS = dict(zip([s["nom"] for s in SITES_REF.values()], px.colors.qualitative.Set2))
+PALETTE = px.colors.qualitative.Set2 + px.colors.qualitative.Set3
+COULEURS = dict(zip([s["nom"] for s in SITES_REF.values()], PALETTE))
 SITE_CFG_PAR_NOM = {s["nom"]: s for s in SITES_REF.values()}
 OBJECTIFS_PAR_SITE = {s["nom"]: float(s.get("objectif_mwh", 0)) for s in SITES_REF.values()}
 OBJECTIFS_PAR_SITE.setdefault("Déchèterie St Germain (SEV)", 22.5)
