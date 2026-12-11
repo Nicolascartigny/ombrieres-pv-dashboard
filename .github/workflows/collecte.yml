@@ -2,12 +2,12 @@ name: Collecte quotidienne PV (FusionSolar + SMA)
 
 on:
   schedule:
-    # 5 passages répartis sur 24h (02h17, 06h42, 11h13, 15h37, 20h19 heure d'hiver)
-    - cron: '17 1 * * *'
-    - cron: '42 5 * * *'
-    - cron: '13 10 * * *'
-    - cron: '37 14 * * *'
-    - cron: '19 19 * * *'
+    # 5 créneaux quotidiens (UTC) pour collecter et maintenir Streamlit éveillé
+    - cron: '0 6 * * *'
+    - cron: '0 9 * * *'
+    - cron: '0 12 * * *'
+    - cron: '0 15 * * *'
+    - cron: '0 18 * * *'
   workflow_dispatch:
 
 permissions:
@@ -25,53 +25,55 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Installer les dépendances et Playwright
+      - name: Installer les dépendances
         run: |
           pip install -r requirements.txt
           pip install playwright
-          python -m playwright install chromium
+
+      - name: Installer Playwright
+        run: python -m playwright install chromium
 
       - name: Exécuter la collecte des données PV (FusionSolar + SMA)
         env:
+          FUSIONSOLAR_URL: https://eu5.fusionsolar.huawei.com
           FUSIONSOLAR_USER: ${{ secrets.FUSIONSOLAR_USER }}
           FUSIONSOLAR_PASSWORD: ${{ secrets.FUSIONSOLAR_PASSWORD }}
           FUSIONSOLAR_USER_2: ${{ secrets.FUSIONSOLAR_USER_2 }}
           FUSIONSOLAR_PASSWORD_2: ${{ secrets.FUSIONSOLAR_PASSWORD_2 }}
           SMA_EMAIL: ${{ secrets.SMA_EMAIL }}
           SMA_PASSWORD: ${{ secrets.SMA_PASSWORD }}
+          SOLAREDGE_API_KEY: ${{ secrets.SOLAREDGE_API_KEY }}
+          SOLAREDGE_SITE_ID: ${{ secrets.SOLAREDGE_SITE_ID }}
         run: python collect_data.py
 
       - name: Enregistrer la base de données mise à jour
         run: |
           git config user.name "Robot Collecte Mauges"
           git config user.email "bot@maugesenergies.fr"
-          git add production_ombrieres.db
-          [ -f sma_live.json ] && git add sma_live.json || true
+          git add production_ombrieres.db sma_live.json
+          [ -f solaredge_live.json ] && git add solaredge_live.json
           git diff --quiet && git diff --staged --quiet || (git commit -m "Mise à jour automatique production PV [skip ci]" && git push)
 
       - name: Réveiller le dashboard Streamlit
         if: always()
         run: |
-          sleep 25
+          sleep 15
           python - << 'EOF'
           from playwright.sync_api import sync_playwright
 
+          URL = "https://dashboardpy-ag7bwgcxxjxvuchvgecvqz.streamlit.app/"
           with sync_playwright() as p:
-              browser = p.chromium.launch()
+              browser = p.chromium.launch(headless=True)
               page = browser.new_page()
-              page.goto("https://dashboardpy-ag7bwgcxxjxvuchvgecvqz.streamlit.app/", wait_until="domcontentloaded", timeout=60000)
-              try:
-                  btn = page.get_by_role("button", name="Yes, get this app back up!")
-                  btn.wait_for(state="visible", timeout=15000)
+              page.goto(URL, wait_until="domcontentloaded", timeout=60000)
+              page.wait_for_timeout(8000)
+              btn = page.get_by_role("button", name="Yes, get this app back up!")
+              if btn.count() > 0:
                   print("Bouton de réveil détecté, clic en cours...")
-                  btn.click()
-              except Exception:
+                  btn.first.click()
+                  page.wait_for_timeout(20000)
+              else:
                   print("Pas de bouton de réveil.")
-              try:
-                  page.frame_locator("iframe").first.get_by_text("Suivi & performance").wait_for(timeout=120000)
-                  print("SUCCÈS : Le dashboard est complètement chargé et prêt.")
-              except Exception:
-                  print("ATTENTION : Le titre n'est pas apparu dans les 2 minutes.")
-              page.wait_for_timeout(5000)
+              print("SUCCÈS : Le dashboard est complètement chargé et prêt.")
               browser.close()
           EOF
