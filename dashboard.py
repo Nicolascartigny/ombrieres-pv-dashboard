@@ -78,97 +78,85 @@ def perf_par_site(d):
 # =====================================================================
 FS_USER = st.secrets.get("FUSIONSOLAR_USER", os.getenv("FUSIONSOLAR_USER"))
 FS_PASS = st.secrets.get("FUSIONSOLAR_PASSWORD", os.getenv("FUSIONSOLAR_PASSWORD"))
+FS_USER_2 = st.secrets.get("FUSIONSOLAR_USER_2", os.getenv("FUSIONSOLAR_USER_2"))
+FS_PASS_2 = st.secrets.get("FUSIONSOLAR_PASSWORD_2", os.getenv("FUSIONSOLAR_PASSWORD_2"))
 FS_URL = "https://eu5.fusionsolar.huawei.com"
 
 
 @st.cache_data(ttl=600)
 def get_courbe_horaire(target_date: date):
-    """Interroge l'API FusionSolar pour récupérer la puissance heure par heure."""
-    if not FS_USER or not FS_PASS:
+    """Interroge les comptes API FusionSolar configurés pour récupérer la puissance heure par heure."""
+    comptes = [(u, p) for u, p in [(FS_USER, FS_PASS), (FS_USER_2, FS_PASS_2)] if u and p]
+    if not comptes:
         return pd.DataFrame(), "Identifiants FusionSolar introuvables dans les secrets Streamlit."
 
-    session = requests.Session()
-    headers = {
-        "Content-Type": "application/json",
-        "Accept": "application/json"
-    }
+    lignes = []
+    derniere_erreur = None
+    ts = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=TZ)
+    collect_time_ms = int(ts.timestamp() * 1000)
 
-    try:
-        login_resp = session.post(
-            f"{FS_URL}/thirdData/login",
-            headers=headers,
-            json={"userName": FS_USER, "systemCode": FS_PASS},
-            timeout=15
-        )
-
+    for fs_u, fs_p in comptes:
+        session = requests.Session()
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
         try:
+            login_resp = session.post(
+                f"{FS_URL}/thirdData/login",
+                headers=headers,
+                json={"userName": fs_u, "systemCode": fs_p},
+                timeout=15,
+            )
             login_data = login_resp.json()
-        except ValueError:
-            raw_text = login_resp.text[:250].replace('\n', ' ')
-            return pd.DataFrame(), f"Le serveur a renvoyé du texte/HTML au lieu de JSON : {raw_text}"
+            token = (
+                login_resp.headers.get("xsrf-token")
+                or login_resp.headers.get("X-SRX-TOKEN")
+                or session.cookies.get("XSRF-TOKEN")
+            )
+            if not login_data.get("success") or not token:
+                derniere_erreur = f"Connexion refusée par Huawei ({fs_u})."
+                continue
 
-        token = (login_resp.headers.get("xsrf-token") or
-                 login_resp.headers.get("X-SRX-TOKEN") or
-                 session.cookies.get("XSRF-TOKEN"))
+            auth_headers = {**headers, "X-SRX-TOKEN": token, "xsrf-token": token}
+            dev_resp = session.post(
+                f"{FS_URL}/thirdData/getStationList",
+                headers=auth_headers,
+                json={},
+                timeout=15,
+            )
+            stations = dev_resp.json().get("data", [])
+            stations_map = {}
+            for s in stations:
+                code = s.get("plantCode") or s.get("stationCode")
+                nom = s.get("plantName") or s.get("stationName") or ""
+                key = match_site(nom)
+                if key and code:
+                    stations_map[code] = SITES_REF[key]["nom"]
 
-        if not login_data.get("success"):
-            return pd.DataFrame(), f"Connexion refusée par Huawei. (Retour : {login_data})"
+            if not stations_map:
+                continue
 
-        if not token:
-            return pd.DataFrame(), f"Login réussi mais jeton introuvable. (En-têtes reçus : {dict(login_resp.headers)})"
+            kpi_resp = session.post(
+                f"{FS_URL}/thirdData/getKpiStationHour",
+                headers=auth_headers,
+                json={"stationCodes": ",".join(stations_map.keys()), "collectTime": collect_time_ms},
+                timeout=15,
+            )
+            for item in kpi_resp.json().get("data", []):
+                code = item.get("stationCode") or item.get("plantCode")
+                site_nom = stations_map.get(code, code)
+                data_map = item.get("dataItemMap", {})
+                collect_dt = datetime.fromtimestamp(item.get("collectTime", 0) / 1000, tz=TZ)
+                puissance = data_map.get("inverter_power") or data_map.get("active_power") or 0.0
+                lignes.append({
+                    "site": site_nom,
+                    "heure": collect_dt.strftime("%H:%M"),
+                    "puissance_kw": float(puissance),
+                })
+        except Exception as e:
+            derniere_erreur = f"Erreur de communication : {e}"
 
-        auth_headers = {**headers, "X-SRX-TOKEN": token, "xsrf-token": token}
-
-        dev_resp = session.post(
-            f"{FS_URL}/thirdData/getStationList",
-            headers=auth_headers,
-            json={},
-            timeout=15
-        )
-        stations = dev_resp.json().get("data", [])
-        stations_map = {}
-        for s in stations:
-            code = s.get("plantCode") or s.get("stationCode")
-            nom = s.get("plantName") or s.get("stationName") or ""
-            key = match_site(nom)
-            if key and code:
-                stations_map[code] = SITES_REF[key]["nom"]
-
-        if not stations_map:
-            return pd.DataFrame(), "Aucune centrale reconnue dans votre compte FusionSolar."
-
-        ts = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=TZ)
-        collect_time_ms = int(ts.timestamp() * 1000)
-
-        kpi_resp = session.post(
-            f"{FS_URL}/thirdData/getKpiStationHour",
-            headers=auth_headers,
-            json={"stationCodes": ",".join(stations_map.keys()), "collectTime": collect_time_ms},
-            timeout=15
-        )
-
-        data = kpi_resp.json().get("data", [])
-        if not data:
-            return pd.DataFrame(), "Aucune mesure horaire retournée par Huawei pour cette journée."
-
-        lignes = []
-        for item in data:
-            code = item.get("stationCode") or item.get("plantCode")
-            site_nom = stations_map.get(code, code)
-            data_map = item.get("dataItemMap", {})
-            collect_dt = datetime.fromtimestamp(item.get("collectTime", 0) / 1000, tz=TZ)
-            puissance = data_map.get("inverter_power") or data_map.get("active_power") or 0.0
-
-            lignes.append({
-                "site": site_nom,
-                "heure": collect_dt.strftime("%H:%M"),
-                "puissance_kw": float(puissance)
-            })
-
+    if lignes:
         return pd.DataFrame(lignes), None
-
-    except Exception as e:
-        return pd.DataFrame(), f"Erreur de communication : {e}"
+    return pd.DataFrame(), derniere_erreur or "Aucune mesure horaire retournée par Huawei pour cette journée."
 
 
 @st.cache_data(ttl=300)
