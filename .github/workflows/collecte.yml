@@ -31,11 +31,12 @@ jobs:
           pip install playwright
           python -m playwright install chromium
 
-      - name: Exécuter la collecte des données (FusionSolar + SMA)
+      - name: Exécuter la collecte des données PV (FusionSolar + SMA)
         env:
-          FUSIONSOLAR_URL: https://eu5.fusionsolar.huawei.com
           FUSIONSOLAR_USER: ${{ secrets.FUSIONSOLAR_USER }}
           FUSIONSOLAR_PASSWORD: ${{ secrets.FUSIONSOLAR_PASSWORD }}
+          FUSIONSOLAR_USER_2: ${{ secrets.FUSIONSOLAR_USER_2 }}
+          FUSIONSOLAR_PASSWORD_2: ${{ secrets.FUSIONSOLAR_PASSWORD_2 }}
           SMA_EMAIL: ${{ secrets.SMA_EMAIL }}
           SMA_PASSWORD: ${{ secrets.SMA_PASSWORD }}
         run: python collect_data.py
