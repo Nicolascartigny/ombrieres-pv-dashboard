@@ -66,13 +66,16 @@ SITES_REF = {
         "tarif_eur_mwh": 91.2,
         "aliases": ["complexe sportif", "sev"],
     },
-    "Déchèterie St Germain": {
+   "Déchèterie St Germain": {
         "nom": "Déchèterie St Germain (SEV)",
         "kwc": 22,
         "categorie": "Ombrière",
         "fabricant": "fusionsolar",
+        "api_active": True,
         "objectif_mwh": 22.5,
         "tarif_eur_mwh": 95.0,
+        "aliases": ["st germain", "saint germain", "decheterie"],
+    },
     },
     "SMA_CTT_ST_ANDRE": {
         "nom": "CTT Est St-André (SEV)",
