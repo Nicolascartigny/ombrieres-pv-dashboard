@@ -11,7 +11,6 @@ import plotly.express as px
 import plotly.graph_objects as go
 import requests
 import streamlit as st
-
 from config import (
     DB_PATH,
     OBJECTIF_ANNUEL_KWH,
