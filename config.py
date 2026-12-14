@@ -75,7 +75,7 @@ SITES_REF = {
     "Déchèterie St Germain": {
         "nom": "Déchèterie St Germain (SEV)",
         "kwc": 22.0,
-        "categorie": "Ombrière",
+        "categorie": "Toiture",
         "fabricant": "fusionsolar",
         "api_active": True,
         "objectif_mwh": 22.5,
@@ -94,21 +94,21 @@ SITES_REF = {
     },
     "DECHETERIE_JALLAIS": {
         "nom": "Déchèterie de Jallais (BEM)",
-        "kwc": 36.0,               # Vérifie/ajuste selon ta puissance PVsyst
+        "kwc": 36.0,               # À vérifier/ajuster selon ta fiche PVsyst
         "categorie": "Toiture",
         "fabricant": "solaredge",
         "site_id": "",             # Lu depuis le secret SOLAREDGE_SITE_ID ou renseigné ici
         "api_active": False,       # Passer à True dès réception de la clé API SolarEdge
-        "objectif_mwh": 39.0,      # Vérifie/ajuste selon ton productible PVsyst
+        "objectif_mwh": 39.0,      # À vérifier/ajuster selon ton productible PVsyst
         "tarif_eur_mwh": 124.3,
     },
     "TOITURE_POLE_SANTE_SEV": {
         "nom": "Toiture Pôle Santé (SEV)",
-        "kwc": 126.0,              # Vérifie/ajuste selon ta puissance PVsyst
+        "kwc": 126.0,              # À vérifier/ajuster selon ta fiche PVsyst
         "categorie": "Toiture",
         "fabricant": "isolarcloud",
         "api_active": False,       # Passer à True dès réception des clés iSolarCloud
-        "objectif_mwh": 135.0,     # Vérifie/ajuste selon ton productible PVsyst
+        "objectif_mwh": 135.0,     # À vérifier/ajuster selon ton productible PVsyst
         "tarif_eur_mwh": 124.3,
     },
 }
