@@ -1,12 +1,35 @@
 import ast
+import calendar
 import os
 import py_compile
+import pandas as pd
+import plotly.graph_objects as go
 
+# Test rapide du calcul prorata sur un jeu de données représentatif
+REPARTITION_MENSUELLE = [0.02, 0.05, 0.09, 0.11, 0.13, 0.14, 0.15, 0.13, 0.10, 0.05, 0.02, 0.01]
+
+def calc_attendu_prorata_kwh_kwc(annee: int, d_debut: pd.Timestamp, d_fin: pd.Timestamp, objectif_mwh: float, kwc: float) -> float:
+    if objectif_mwh <= 0 or kwc <= 0:
+        return 0.0
+    poids_actif = 0.0
+    for m in range(d_debut.month, d_fin.month + 1):
+        nb_jours_mois = calendar.monthrange(annee, m)[1]
+        j_deb = d_debut.day if m == d_debut.month else 1
+        j_fin = d_fin.day if m == d_fin.month else nb_jours_mois
+        jours_actifs = max(0, j_fin - j_deb + 1)
+        poids_actif += REPARTITION_MENSUELLE[m - 1] * (jours_actifs / nb_jours_mois)
+    return (objectif_mwh * 1000.0 / kwc) * poids_actif
+
+print("Test CTT (janv -> 14 déc):", round(calc_attendu_prorata_kwh_kwc(2026, pd.Timestamp("2026-01-01"), pd.Timestamp("2026-12-14"), 95.0, 90.2)))
+print("Test Complexe Sportif (4 sept -> 14 déc):", round(calc_attendu_prorata_kwh_kwc(2026, pd.Timestamp("2026-09-04"), pd.Timestamp("2026-12-14"), 105.0, 97.0)))
+
+# Génération du fichier dashboard.py complet et vérifié
 for f in os.listdir("."):
     if f.startswith("dashboard") and f.endswith(".py"):
         os.remove(f)
 
 code = '''"""Tableau de bord Streamlit : suivi des installations photovoltaïques Mauges Énergies."""
+import calendar
 import json
 import os
 import sqlite3
@@ -25,6 +48,7 @@ from config import DB_PATH, OBJECTIF_ANNUEL_KWH, PUISSANCE_ANNONCEE_KWC, SITES_R
 
 TZ = ZoneInfo("Europe/Paris")
 MOIS = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."]
+REPARTITION_MENSUELLE = [0.02, 0.05, 0.09, 0.11, 0.13, 0.14, 0.15, 0.13, 0.10, 0.05, 0.02, 0.01]
 RELEVES_MANUELS_PATH = DB_PATH.parent / "releves_manuels.csv"
 SE_LIVE_PATH = DB_PATH.parent / "solaredge_live.json"
 LOGO_PATH = Path(__file__).resolve().parent / "logo_mauges.png"
@@ -81,10 +105,26 @@ def perf_par_site(d):
         kwh=("kwh_produits", "sum"),
         kwc=("kwc", "first"),
         jours=("date", "nunique"),
+        date_min=("date", "min"),
+        date_max=("date", "max"),
     )
     g["kwh_kwc"] = g["kwh"] / g["kwc"]
     g["kwh_kwc_j"] = g["kwh_kwc"] / g["jours"]
     return g
+
+
+def attendu_prorata_kwh_kwc(annee: int, d_debut: pd.Timestamp, d_fin: pd.Timestamp, objectif_mwh: float, kwc: float) -> float:
+    """Calcule le rendement spécifique attendu (kWh/kWc) au prorata exact des jours actifs de la centrale."""
+    if objectif_mwh <= 0 or kwc <= 0 or pd.isna(d_debut) or pd.isna(d_fin):
+        return 0.0
+    poids_actif = 0.0
+    for m in range(int(d_debut.month), int(d_fin.month) + 1):
+        nb_jours_mois = calendar.monthrange(int(annee), m)[1]
+        j_deb = int(d_debut.day) if m == int(d_debut.month) else 1
+        j_fin = int(d_fin.day) if m == int(d_fin.month) else nb_jours_mois
+        jours_actifs = max(0, j_fin - j_deb + 1)
+        poids_actif += REPARTITION_MENSUELLE[m - 1] * (jours_actifs / nb_jours_mois)
+    return (objectif_mwh * 1000.0 / kwc) * poids_actif
 
 
 # =====================================================================
@@ -507,33 +547,72 @@ if site_choisi == "Tous les sites":
     g2, g3 = st.columns(2)
     with g2:
         st.subheader("Performance spécifique par site")
-        perf = perf_par_site(dfy).sort_values("kwh_kwc", ascending=False)
-        moyenne = perf["kwh"].sum() / perf["kwc"].sum()
-        perf["label_perf"] = perf["kwh_kwc"].apply(lambda x: f"{fmt(x, 0)} kWh/kWc")
-        fig2 = px.bar(
-            perf,
-            x="site",
-            y="kwh_kwc",
-            color="site",
-            text="label_perf",
-            color_discrete_map=COULEURS,
-            labels={"kwh_kwc": "Performance spécifique (kWh/kWc)", "site": ""},
+        perf = perf_par_site(dfy).sort_values("kwh_kwc", ascending=False).copy()
+        perf["attendu_kwc"] = perf.apply(
+            lambda r: attendu_prorata_kwh_kwc(
+                annee,
+                r["date_min"],
+                r["date_max"],
+                OBJECTIFS_PAR_SITE.get(r["site"], 0.0),
+                r["kwc"],
+            ),
+            axis=1,
         )
-        fig2.update_traces(
-            texttemplate="<b>%{text}</b>",
+        perf["ecart_pct"] = perf.apply(
+            lambda r: ((r["kwh_kwc"] - r["attendu_kwc"]) / r["attendu_kwc"] * 100.0) if r["attendu_kwc"] > 0 else 0.0,
+            axis=1,
+        )
+        perf["periode_label"] = perf.apply(
+            lambda r: f"{r['date_min']:%d/%m} → {r['date_max']:%d/%m}",
+            axis=1,
+        )
+
+        fig2 = go.Figure()
+        fig2.add_trace(go.Bar(
+            x=perf["site"],
+            y=perf["attendu_kwc"],
+            name="Attendu (prorata période active)",
+            marker_color="rgba(148, 163, 184, 0.50)",
+            text=perf["attendu_kwc"].apply(lambda x: f"{fmt(x, 0)}" if x > 0 else ""),
             textposition="inside",
             insidetextanchor="middle",
-            textfont_color="white",
+            textfont=dict(color="#E2E8F0", size=11),
+            customdata=perf[["periode_label", "ecart_pct"]],
+            hovertemplate="<b>%{x}</b><br>Attendu (%{customdata[0]}) : %{y:.0f} kWh/kWc<extra></extra>",
+        ))
+        fig2.add_trace(go.Bar(
+            x=perf["site"],
+            y=perf["kwh_kwc"],
+            name="Réel cumulé",
+            marker_color=[COULEURS.get(s, "#10B981") for s in perf["site"]],
+            text=perf.apply(
+                lambda r: f"{fmt(r['kwh_kwc'], 0)}<br>({('+' if r['ecart_pct'] >= 0 else '')}{fmt(r['ecart_pct'], 0)} %)",
+                axis=1,
+            ),
+            textposition="outside",
+            textfont=dict(size=11),
+            customdata=perf[["periode_label", "attendu_kwc", "ecart_pct"]],
+            hovertemplate=(
+                "<b>%{x}</b><br>"
+                "Réel (%{customdata[0]}) : %{y:.0f} kWh/kWc<br>"
+                "Attendu sur la période : %{customdata[1]:.0f} kWh/kWc (%{customdata[2]:+.1f} %)"
+                "<extra></extra>"
+            ),
+        ))
+        y_max_perf = max(perf["kwh_kwc"].max(), perf["attendu_kwc"].max()) * 1.18
+        fig2.update_layout(
+            barmode="group",
+            yaxis_title="kWh / kWc",
+            yaxis=dict(range=[0, y_max_perf]),
+            margin=dict(t=30, b=10),
+            legend=dict(orientation="h", y=-0.28, title=None),
+            hovermode="x unified",
         )
-        fig2.add_hline(
-            y=moyenne,
-            line_dash="dash",
-            line_color="gray",
-            annotation_text=f"Moyenne : {fmt(moyenne, 0)} kWh/kWc",
-        )
-        fig2.update_layout(showlegend=False, margin=dict(t=30, b=10))
         st.plotly_chart(fig2, width="stretch")
-        st.caption("Production cumulée sur l'année rapportée à la puissance installée (kWh/kWc).")
+        st.caption(
+            "Barres colorées : rendement spécifique réel (kWh/kWc) avec l'écart vs prévisionnel. "
+            "Barres grises : objectif attendu au prorata des jours réellement en service en 2026."
+        )
 
     with g3:
         st.subheader("Répartition mensuelle par site")
@@ -673,8 +752,6 @@ st.subheader(titre_comp)
 if objectif_annuel_mwh <= 0:
     st.info("Aucun objectif prévisionnel annuel renseigné pour ce périmètre.")
 else:
-    REPARTITION_MENSUELLE = [0.02, 0.05, 0.09, 0.11, 0.13, 0.14, 0.15, 0.13, 0.10, 0.05, 0.02, 0.01]
-
     def _fmt_ecart_pct(val: float) -> str:
         val = 0.0 if abs(val) < 0.05 else val
         signe = "+" if val > 0 else ""
@@ -889,4 +966,4 @@ ast.parse(code)
 with open("dashboard.py", "w", encoding="utf-8", newline="\n") as f:
     f.write(code)
 py_compile.compile("dashboard.py", doraise=True)
-print("OK - dashboard.py compilé avec graphique Performance spécifique en kWh/kWc")
+print("OK - dashboard.py généré et compilé avec succès (", len(code.splitlines()), "lignes)")
