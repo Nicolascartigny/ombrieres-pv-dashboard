@@ -1,4 +1,12 @@
-"""Tableau de bord Streamlit : suivi des installations photovoltaïques Mauges Énergies."""
+import ast
+import os
+import py_compile
+
+for f in os.listdir("."):
+    if f.startswith("dashboard") and f.endswith(".py"):
+        os.remove(f)
+
+code = '''"""Tableau de bord Streamlit : suivi des installations photovoltaïques Mauges Énergies."""
 import json
 import os
 import sqlite3
@@ -36,7 +44,7 @@ st.set_page_config(page_title="Suivi Installations PV · Mauges Énergies", page
 
 
 def fmt(x, nd=0):
-    return f"{x:,.{nd}f}".replace(",", "\u00a0").replace(".", ",")
+    return f"{x:,.{nd}f}".replace(",", "\\u00a0").replace(".", ",")
 
 
 def _get_secret(key: str, default=None):
@@ -373,7 +381,7 @@ else:
     fab = cfg_vide.get("fabricant", "").upper()
     if cfg_vide and not cfg_vide.get("api_active", True):
         st.info(
-            f"🔌 **{site_choisi}** — Installation **en service** (supervision **{fab}**).\n\n"
+            f"🔌 **{site_choisi}** — Installation **en service** (supervision **{fab}**).\\n\\n"
             f"La remontée automatique est en attente des clés API {fab}."
         )
         st.stop()
@@ -499,20 +507,33 @@ if site_choisi == "Tous les sites":
     g2, g3 = st.columns(2)
     with g2:
         st.subheader("Performance spécifique par site")
-        perf = perf_par_site(dfy).sort_values("kwh_kwc_j", ascending=False)
-        moyenne = perf["kwh"].sum() / (perf["kwc"] * perf["jours"]).sum()
+        perf = perf_par_site(dfy).sort_values("kwh_kwc", ascending=False)
+        moyenne = perf["kwh"].sum() / perf["kwc"].sum()
+        perf["label_perf"] = perf["kwh_kwc"].apply(lambda x: f"{fmt(x, 0)} kWh/kWc")
         fig2 = px.bar(
             perf,
             x="site",
-            y="kwh_kwc_j",
+            y="kwh_kwc",
             color="site",
-            text_auto=".2f",
+            text="label_perf",
             color_discrete_map=COULEURS,
-            labels={"kwh_kwc_j": "kWh/kWc/jour", "site": ""},
+            labels={"kwh_kwc": "Performance spécifique (kWh/kWc)", "site": ""},
         )
-        fig2.add_hline(y=moyenne, line_dash="dash", line_color="gray", annotation_text=f"Moyenne : {fmt(moyenne, 2)}")
+        fig2.update_traces(
+            texttemplate="<b>%{text}</b>",
+            textposition="inside",
+            insidetextanchor="middle",
+            textfont_color="white",
+        )
+        fig2.add_hline(
+            y=moyenne,
+            line_dash="dash",
+            line_color="gray",
+            annotation_text=f"Moyenne : {fmt(moyenne, 0)} kWh/kWc",
+        )
         fig2.update_layout(showlegend=False, margin=dict(t=30, b=10))
         st.plotly_chart(fig2, width="stretch")
+        st.caption("Production cumulée sur l'année rapportée à la puissance installée (kWh/kWc).")
 
     with g3:
         st.subheader("Répartition mensuelle par site")
@@ -862,3 +883,10 @@ with st.expander("Données journalières récentes"):
         width="stretch",
         hide_index=True,
     )
+'''
+
+ast.parse(code)
+with open("dashboard.py", "w", encoding="utf-8", newline="\n") as f:
+    f.write(code)
+py_compile.compile("dashboard.py", doraise=True)
+print("OK - dashboard.py compilé avec graphique Performance spécifique en kWh/kWc")
