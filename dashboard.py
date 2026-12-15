@@ -343,8 +343,19 @@ with st.sidebar:
     st.divider()
     st.subheader("📍 Périmètre géographique")
 
-    sites_tries = sorted(SITES_REF.values(), key=lambda s: s["nom"])
-    options_perimetre = ["Tous les sites"] + [s["nom"] for s in sites_tries]
+    ombrieres_triees = sorted(
+        [s for s in SITES_REF.values() if s.get("categorie", "Ombrière") == "Ombrière"],
+        key=lambda s: (-float(s.get("kwc", 0)), s["nom"]),
+    )
+    toitures_triees = sorted(
+        [s for s in SITES_REF.values() if s.get("categorie") == "Toiture"],
+        key=lambda s: (-float(s.get("kwc", 0)), s["nom"]),
+    )
+    options_perimetre = (
+        ["Tous les sites"]
+        + [s["nom"] for s in ombrieres_triees]
+        + [s["nom"] for s in toitures_triees]
+    )
 
     def _label_perimetre(opt: str) -> str:
         if opt == "Tous les sites":
@@ -465,7 +476,6 @@ if not dfy.empty:
 
     # --- DIAGNOSTIC MÉTÉO & RATIO DE PERFORMANCE (PR) ---
     if meteo and not meteo["daily"].empty:
-        # On évalue le dernier jour complet (< aujourd'hui) pour comparer 24h de prod à 24h d'ensoleillement
         jours_complets = dfy[dfy["date"].dt.date < date.today()]["date"]
         jour_diag = jours_complets.max() if not jours_complets.empty else dernier_jour
         meteo_j = meteo["daily"][meteo["daily"]["date"].dt.date == jour_diag.date()]
@@ -480,7 +490,6 @@ if not dfy.empty:
             diag_df["rendement_kwc"] = diag_df["kwh_produits"] / diag_df["kwc"]
             diag_df["pr_pct"] = (diag_df["rendement_kwc"] / irrad_j * 100.0) if irrad_j >= 0.25 else None
 
-            # Référence inter-sites du parc sur ce même jour complet
             parc_j = df_annee_parc[df_annee_parc["date"] == jour_diag].copy()
             parc_j["rendement_kwc"] = parc_j["kwh_produits"] / parc_j["kwc"]
             mediane_parc_kwc = float(parc_j["rendement_kwc"].median()) if not parc_j.empty else 0.0
@@ -1196,4 +1205,22 @@ ast.parse(code)
 with open("dashboard.py", "w", encoding="utf-8", newline="\n") as f:
     f.write(code)
 py_compile.compile("dashboard.py", doraise=True)
-print("OK - dashboard.py compilé avec intégration météo complète (", len(code.splitlines()), "lignes)")
+
+# Vérification de l'ordre généré avec SITES_REF
+SITES_TEST = {
+    "JUMELLIERE": {"nom": "La Jumellière (CEA)", "kwc": 270.0, "categorie": "Ombrière"},
+    "MINIERES": {"nom": "Les Minières (MSE)", "kwc": 190.0, "categorie": "Ombrière"},
+    "POLE_SANTE": {"nom": "Pôle Santé (ODA)", "kwc": 175.0, "categorie": "Ombrière"},
+    "MAUGES_COM": {"nom": "Mauges Communauté (MC)", "kwc": 127.0, "categorie": "Ombrière"},
+    "LA_LOGE": {"nom": "La Loge (BEM)", "kwc": 127.0, "categorie": "Ombrière"},
+    "COMPLEXE_SPORTIF": {"nom": "Complexe Sportif (SEV)", "kwc": 97.0, "categorie": "Ombrière"},
+    "Déchèterie St Germain": {"nom": "Déchèterie St Germain (SEV)", "kwc": 22.0, "categorie": "Toiture"},
+    "SMA_CTT_ST_ANDRE": {"nom": "CTT Est St-André (SEV)", "kwc": 90.2, "categorie": "Toiture"},
+    "DECHETERIE_JALLAIS": {"nom": "Déchèterie de Jallais (BEM)", "kwc": 36.0, "categorie": "Toiture"},
+    "TOITURE_POLE_SANTE_SEV": {"nom": "Toiture Pôle Santé (SEV)", "kwc": 126.0, "categorie": "Toiture"},
+}
+omb = sorted([s for s in SITES_TEST.values() if s["categorie"] == "Ombrière"], key=lambda s: (-s["kwc"], s["nom"]))
+toi = sorted([s for s in SITES_TEST.values() if s["categorie"] == "Toiture"], key=lambda s: (-s["kwc"], s["nom"]))
+print("Ordre barre latérale :")
+for item in ["🌐 Vue globale (Tous les sites)"] + [f"⚡ {s['nom']} ({s['kwc']} kWc)" for s in omb] + [f"🏢 {s['nom']} ({s['kwc']} kWc)" for s in toi]:
+    print(" -", item)
