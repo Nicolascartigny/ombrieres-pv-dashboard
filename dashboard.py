@@ -1,29 +1,7 @@
 import ast
-import calendar
 import os
 import py_compile
-import pandas as pd
-import plotly.graph_objects as go
 
-# Test rapide du calcul prorata sur un jeu de données représentatif
-REPARTITION_MENSUELLE = [0.02, 0.05, 0.09, 0.11, 0.13, 0.14, 0.15, 0.13, 0.10, 0.05, 0.02, 0.01]
-
-def calc_attendu_prorata_kwh_kwc(annee: int, d_debut: pd.Timestamp, d_fin: pd.Timestamp, objectif_mwh: float, kwc: float) -> float:
-    if objectif_mwh <= 0 or kwc <= 0:
-        return 0.0
-    poids_actif = 0.0
-    for m in range(d_debut.month, d_fin.month + 1):
-        nb_jours_mois = calendar.monthrange(annee, m)[1]
-        j_deb = d_debut.day if m == d_debut.month else 1
-        j_fin = d_fin.day if m == d_fin.month else nb_jours_mois
-        jours_actifs = max(0, j_fin - j_deb + 1)
-        poids_actif += REPARTITION_MENSUELLE[m - 1] * (jours_actifs / nb_jours_mois)
-    return (objectif_mwh * 1000.0 / kwc) * poids_actif
-
-print("Test CTT (janv -> 14 déc):", round(calc_attendu_prorata_kwh_kwc(2026, pd.Timestamp("2026-01-01"), pd.Timestamp("2026-12-14"), 95.0, 90.2)))
-print("Test Complexe Sportif (4 sept -> 14 déc):", round(calc_attendu_prorata_kwh_kwc(2026, pd.Timestamp("2026-09-04"), pd.Timestamp("2026-12-14"), 105.0, 97.0)))
-
-# Génération du fichier dashboard.py complet et vérifié
 for f in os.listdir("."):
     if f.startswith("dashboard") and f.endswith(".py"):
         os.remove(f)
@@ -41,6 +19,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import requests
 import streamlit as st
 
@@ -52,6 +31,10 @@ REPARTITION_MENSUELLE = [0.02, 0.05, 0.09, 0.11, 0.13, 0.14, 0.15, 0.13, 0.10, 0
 RELEVES_MANUELS_PATH = DB_PATH.parent / "releves_manuels.csv"
 SE_LIVE_PATH = DB_PATH.parent / "solaredge_live.json"
 LOGO_PATH = Path(__file__).resolve().parent / "logo_mauges.png"
+
+# Coordonnées centrales du territoire des Mauges (Beaupréau-en-Mauges / Sèvremoine)
+MAUGES_LAT = 47.21
+MAUGES_LON = -0.99
 
 PALETTE = px.colors.qualitative.Set2 + px.colors.qualitative.Set3
 COULEURS = dict(zip([s["nom"] for s in SITES_REF.values()], PALETTE))
@@ -78,6 +61,76 @@ def _get_secret(key: str, default=None):
     except Exception:
         pass
     return os.getenv(key, default)
+
+
+def _libelle_meteo_wmo(code) -> str:
+    """Traduit un code météo WMO Open-Meteo en libellé français avec icône."""
+    if code is None or pd.isna(code):
+        return "🌤️ Conditions variables"
+    c = int(code)
+    if c == 0:
+        return "☀️ Ciel dégagé"
+    if c in (1, 2):
+        return "⛅ Éclaircies"
+    if c == 3:
+        return "☁️ Ciel couvert"
+    if c in (45, 48):
+        return "🌫️ Brouillard"
+    if c in (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82):
+        return "🌧️ Pluie / Averses"
+    if c in (71, 73, 75, 77, 85, 86):
+        return "❄️ Neige"
+    if c in (95, 96, 99):
+        return "⛈️ Orage"
+    return "🌤️ Conditions variables"
+
+
+@st.cache_data(ttl=3600)
+def get_donnees_meteo():
+    """Récupère l'irradiance solaire (W/m² horaire et kWh/m² journalier) via Open-Meteo (sans clé API)."""
+    url = "https://api.open-meteo.com/v1/forecast"
+    params = {
+        "latitude": MAUGES_LAT,
+        "longitude": MAUGES_LON,
+        "hourly": "shortwave_radiation,cloud_cover,temperature_2m",
+        "daily": "weather_code,shortwave_radiation_sum,sunshine_duration,temperature_2m_max",
+        "past_days": 61,
+        "forecast_days": 1,
+        "timezone": "Europe/Paris",
+    }
+    try:
+        resp = requests.get(url, params=params, timeout=10)
+        resp.raise_for_status()
+        payload = resp.json()
+
+        h = payload.get("hourly") or {}
+        df_h = pd.DataFrame({
+            "time": pd.to_datetime(h.get("time", [])),
+            "irradiance_wm2": pd.to_numeric(h.get("shortwave_radiation", []), errors="coerce"),
+            "nuages_pct": pd.to_numeric(h.get("cloud_cover", []), errors="coerce"),
+            "temp_c": pd.to_numeric(h.get("temperature_2m", []), errors="coerce"),
+        })
+        if not df_h.empty:
+            df_h["date_str"] = df_h["time"].dt.strftime("%Y-%m-%d")
+            df_h["heure"] = df_h["time"].dt.strftime("%H:%M")
+
+        d = payload.get("daily") or {}
+        df_d = pd.DataFrame({
+            "date": pd.to_datetime(d.get("time", [])),
+            "weather_code": d.get("weather_code", []),
+            "irrad_mj_m2": pd.to_numeric(d.get("shortwave_radiation_sum", []), errors="coerce"),
+            "soleil_sec": pd.to_numeric(d.get("sunshine_duration", []), errors="coerce"),
+            "temp_max_c": pd.to_numeric(d.get("temperature_2m_max", []), errors="coerce"),
+        })
+        if not df_d.empty:
+            # 1 kWh/m² = 3,6 MJ/m²
+            df_d["irrad_kwh_m2"] = (df_d["irrad_mj_m2"] / 3.6).round(2)
+            df_d["soleil_h"] = (df_d["soleil_sec"] / 3600.0).round(1)
+            df_d["meteo_label"] = df_d["weather_code"].apply(_libelle_meteo_wmo)
+
+        return {"hourly": df_h, "daily": df_d}
+    except Exception:
+        return None
 
 
 @st.cache_data(ttl=600)
@@ -268,21 +321,23 @@ st.caption(
     f"Mauges Énergies · {len(SITES_REF)} sites ({nb_ombrieres} ombrières + {nb_toitures} toitures) · {fmt(kwc_parc, 1)} kWc"
 )
 
-df = load_data()
-if df.empty:
+df_all = load_data()
+if df_all.empty:
     st.warning("Aucune donnée. Lancez d'abord python collect_data.py (mode démonstration sans identifiants).")
     st.stop()
 
-df = df[df["site_key"].isin(SITES_REF)].copy()
-df["site"] = df["site_key"].map(lambda k: SITES_REF[k]["nom"])
-df["kwc"] = df["site_key"].map(lambda k: float(SITES_REF[k]["kwc"]))
+df_all = df_all[df_all["site_key"].isin(SITES_REF)].copy()
+df_all["site"] = df_all["site_key"].map(lambda k: SITES_REF[k]["nom"])
+df_all["kwc"] = df_all["site_key"].map(lambda k: float(SITES_REF[k]["kwc"]))
+
+meteo = get_donnees_meteo()
 
 # --- BARRE LATÉRALE ---
 with st.sidebar:
     if LOGO_PATH.exists():
         st.image(str(LOGO_PATH), width="stretch")
 
-    annees = sorted(df["date"].dt.year.unique(), reverse=True)
+    annees = sorted(df_all["date"].dt.year.unique(), reverse=True)
     annee = st.selectbox("Année", annees)
 
     st.divider()
@@ -321,8 +376,8 @@ with st.sidebar:
             st.info(msg_gh)
 
 # --- FILTRAGE DYNAMIQUE ---
-if site_choisi != "Tous les sites":
-    df = df[df["site"] == site_choisi]
+df_annee_parc = df_all[df_all["date"].dt.year == annee].copy()
+df = df_all[df_all["site"] == site_choisi].copy() if site_choisi != "Tous les sites" else df_all.copy()
 
 dfy = df[df["date"].dt.year == annee]
 sites_actifs = dfy["site"].unique() if not dfy.empty else []
@@ -408,6 +463,78 @@ if not dfy.empty:
     else:
         st.success("✅ **État du parc :** Tous les onduleurs et centrales fonctionnent normalement (aucun défaut actif).")
 
+    # --- DIAGNOSTIC MÉTÉO & RATIO DE PERFORMANCE (PR) ---
+    if meteo and not meteo["daily"].empty:
+        # On évalue le dernier jour complet (< aujourd'hui) pour comparer 24h de prod à 24h d'ensoleillement
+        jours_complets = dfy[dfy["date"].dt.date < date.today()]["date"]
+        jour_diag = jours_complets.max() if not jours_complets.empty else dernier_jour
+        meteo_j = meteo["daily"][meteo["daily"]["date"].dt.date == jour_diag.date()]
+
+        if not meteo_j.empty:
+            m_row = meteo_j.iloc[0]
+            irrad_j = float(m_row["irrad_kwh_m2"])
+            soleil_j = float(m_row["soleil_h"])
+            cond_j = m_row["meteo_label"]
+
+            diag_df = dfy[dfy["date"] == jour_diag].copy()
+            diag_df["rendement_kwc"] = diag_df["kwh_produits"] / diag_df["kwc"]
+            diag_df["pr_pct"] = (diag_df["rendement_kwc"] / irrad_j * 100.0) if irrad_j >= 0.25 else None
+
+            # Référence inter-sites du parc sur ce même jour complet
+            parc_j = df_annee_parc[df_annee_parc["date"] == jour_diag].copy()
+            parc_j["rendement_kwc"] = parc_j["kwh_produits"] / parc_j["kwc"]
+            mediane_parc_kwc = float(parc_j["rendement_kwc"].median()) if not parc_j.empty else 0.0
+
+            anomalies_meteo = []
+            for _, r in diag_df.iterrows():
+                pr_val = r["pr_pct"]
+                ecart_pairs = (r["rendement_kwc"] / mediane_parc_kwc) if mediane_parc_kwc > 0.15 else 1.0
+                if (pr_val is not None and irrad_j >= 0.8 and pr_val < 50.0) or (
+                    mediane_parc_kwc > 0.20 and ecart_pairs < 0.60
+                ):
+                    anomalies_meteo.append(r["site"])
+
+            pr_moyen_jour = (
+                (diag_df["kwh_produits"].sum() / diag_df["kwc"].sum()) / irrad_j * 100.0
+                if irrad_j >= 0.25
+                else None
+            )
+            txt_pr = f" · Ratio de performance (PR) : **{fmt(pr_moyen_jour, 0)} %**" if pr_moyen_jour is not None else ""
+
+            if anomalies_meteo:
+                st.warning(
+                    f"⚠️ **Diagnostic météo ({jour_diag:%d/%m})** — {cond_j} "
+                    f"(**{fmt(irrad_j, 2)} kWh/m²**, **{fmt(soleil_j, 1)} h** de soleil){txt_pr} : "
+                    f"baisse anormale détectée sur **{', '.join(anomalies_meteo)}** par rapport à l'ensoleillement et aux autres sites."
+                )
+            else:
+                st.info(
+                    f"🌤️ **Diagnostic météo ({jour_diag:%d/%m})** — {cond_j} "
+                    f"(**{fmt(irrad_j, 2)} kWh/m²**, **{fmt(soleil_j, 1)} h** de soleil){txt_pr} : "
+                    "production cohérente avec l'ensoleillement du jour (aucune anomalie technique détectée)."
+                )
+
+            if site_choisi == "Tous les sites" and len(diag_df) > 1:
+                with st.expander(f"Détail performance vs ensoleillement par centrale ({jour_diag:%d/%m/%Y})"):
+                    tab_diag = diag_df[["site", "kwh_produits", "kwc", "rendement_kwc", "pr_pct"]].copy()
+                    tab_diag["Irradiation (kWh/m²)"] = irrad_j
+                    tab_diag["Diagnostic"] = tab_diag["site"].apply(
+                        lambda s: "⚠️ À vérifier" if s in anomalies_meteo else "✅ Cohérent météo"
+                    )
+                    tab_diag = tab_diag.sort_values("rendement_kwc", ascending=False)
+                    tab_diag["kwh_produits"] = tab_diag["kwh_produits"].round(1)
+                    tab_diag["rendement_kwc"] = tab_diag["rendement_kwc"].round(2)
+                    if tab_diag["pr_pct"].notna().any():
+                        tab_diag["pr_pct"] = tab_diag["pr_pct"].round(0)
+                    tab_diag = tab_diag.rename(columns={
+                        "site": "Centrale",
+                        "kwh_produits": "Production (kWh)",
+                        "kwc": "Puissance (kWc)",
+                        "rendement_kwc": "Rendement (kWh/kWc)",
+                        "pr_pct": "Ratio PR (%)",
+                    })
+                    st.dataframe(tab_diag, width="stretch", hide_index=True)
+
     sites_attente = [
         s["nom"] for s in SITES_REF.values()
         if not s.get("api_active", True) and s["nom"] not in sites_actifs
@@ -441,7 +568,12 @@ else:
         st.stop()
 
 # ---------------------------------------------------------------- 1. Graphique en Direct
-st.subheader("⚡ Puissance en direct (Aujourd'hui)")
+col_titre_dir, col_opt_dir = st.columns([3, 1])
+with col_titre_dir:
+    st.subheader("⚡ Puissance en direct (Aujourd'hui)")
+with col_opt_dir:
+    afficher_meteo_direct = st.toggle("☀️ Afficher l'ensoleillement (W/m²)", value=True)
+
 with st.spinner("Récupération des données en temps réel..."):
     df_direct, direct_err = get_courbe_horaire(date.today())
 
@@ -497,7 +629,6 @@ if df_direct is not None and not df_direct.empty and site_choisi != "Tous les si
     df_direct = df_direct[df_direct["site"] == site_choisi]
 
 if df_direct is not None and not df_direct.empty:
-    # Dédoublonnage, conversion en horodatage réel et filtrage aux heures de journée
     df_direct = df_direct.groupby(["site", "heure"], as_index=False)["puissance_kw"].max()
     df_direct["heure_dt"] = pd.to_datetime(date.today().isoformat() + " " + df_direct["heure"])
 
@@ -507,31 +638,84 @@ if df_direct is not None and not df_direct.empty:
         h_fin = actifs_dir["heure_dt"].max() + pd.Timedelta(minutes=30)
         df_direct = df_direct[(df_direct["heure_dt"] >= h_debut) & (df_direct["heure_dt"] <= h_fin)]
     else:
-        df_direct = df_direct[(df_direct["heure"] >= "07:00") & (df_direct["heure"] <= "20:00")]
+        h_debut = pd.Timestamp(f"{date.today().isoformat()} 07:00")
+        h_fin = pd.Timestamp(f"{date.today().isoformat()} 20:00")
+        df_direct = df_direct[(df_direct["heure_dt"] >= h_debut) & (df_direct["heure_dt"] <= h_fin)]
 
     df_direct = df_direct.sort_values(["heure_dt", "site"], ascending=[True, True])
 
 if df_direct is not None and not df_direct.empty:
-    fig_direct = px.line(
-        df_direct,
-        x="heure_dt",
-        y="puissance_kw",
-        color="site",
-        color_discrete_map=COULEURS,
-        markers=True,
-        labels={"puissance_kw": "Puissance (kW)", "heure_dt": "", "site": "Site"},
-    )
+    df_meteo_h = pd.DataFrame()
+    if afficher_meteo_direct and meteo and not meteo["hourly"].empty:
+        now_local = datetime.now(TZ).replace(tzinfo=None)
+        df_meteo_h = meteo["hourly"][
+            (meteo["hourly"]["date_str"] == date.today().isoformat())
+            & (meteo["hourly"]["time"] >= df_direct["heure_dt"].min())
+            & (meteo["hourly"]["time"] <= max(df_direct["heure_dt"].max(), pd.Timestamp(now_local)))
+        ].copy()
+
+    fig_direct = make_subplots(specs=[[{"secondary_y": True}]])
+
+    if not df_meteo_h.empty:
+        fig_direct.add_trace(
+            go.Scatter(
+                x=df_meteo_h["time"],
+                y=df_meteo_h["irradiance_wm2"],
+                name="☀️ Ensoleillement (W/m²)",
+                mode="lines",
+                line=dict(color="rgba(250, 204, 21, 0.75)", width=2, dash="dot"),
+                fill="tozeroy",
+                fillcolor="rgba(250, 204, 21, 0.12)",
+                customdata=df_meteo_h[["nuages_pct", "temp_c"]],
+                hovertemplate=(
+                    "☀️ Ensoleillement : %{y:.0f} W/m² "
+                    "(nuages : %{customdata[0]:.0f} %, %{customdata[1]:.1f} °C)<extra></extra>"
+                ),
+            ),
+            secondary_y=True,
+        )
+
+    sites_courbe = sorted(df_direct["site"].unique())
+    for s_nom in sites_courbe:
+        sub = df_direct[df_direct["site"] == s_nom]
+        fig_direct.add_trace(
+            go.Scatter(
+                x=sub["heure_dt"],
+                y=sub["puissance_kw"],
+                name=s_nom,
+                mode="lines+markers",
+                line=dict(color=COULEURS.get(s_nom, "#10B981"), width=2.5),
+                marker=dict(size=5),
+                hovertemplate=f"{s_nom} : %{{y:.1f}} kW<extra></extra>",
+            ),
+            secondary_y=False,
+        )
+
     fig_direct.update_xaxes(tickformat="%H:%M", hoverformat="%H:%M")
-    fig_direct.update_traces(line=dict(width=2.5), marker=dict(size=5))
+    fig_direct.update_yaxes(title_text="Puissance (kW)", secondary_y=False, rangemode="tozero")
+    if not df_meteo_h.empty:
+        fig_direct.update_yaxes(
+            title_text="Ensoleillement (W/m²)",
+            secondary_y=True,
+            rangemode="tozero",
+            showgrid=False,
+        )
     fig_direct.update_layout(
         margin=dict(t=30, b=10),
         legend=dict(orientation="h", y=-0.25, title=None),
         hovermode="x unified",
     )
     st.plotly_chart(fig_direct, width="stretch")
+
     note_direct = "Données FusionSolar (pas horaire, délai 1 à 2 h) et SMA ennexOS (pas 15 min)."
     if sma_updated_label:
         note_direct += f" Dernier relevé SMA à {sma_updated_label}."
+    if not df_meteo_h.empty:
+        dernier_pt_m = df_meteo_h.dropna(subset=["irradiance_wm2"]).iloc[-1]
+        note_direct += (
+            f" Météo locale ({dernier_pt_m['heure']}) : {dernier_pt_m['irradiance_wm2']:.0f} W/m², "
+            f"couverture nuageuse {dernier_pt_m['nuages_pct']:.0f} %, {dernier_pt_m['temp_c']:.1f} °C."
+        )
     st.caption(note_direct)
 else:
     msg = direct_err or "Aucune mesure disponible pour le périmètre sélectionné aujourd'hui."
@@ -647,15 +831,61 @@ else:
     f3.metric("Objectif annuel", f"{fmt(objectif_annuel_mwh, 1)} MWh")
     f4.metric("Tarif de valorisation", f"{fmt(tarif_s, 1)} €/MWh")
 
-    st.subheader(f"Production journalière — {site_choisi}")
-    fig_jour = px.bar(
-        dfy.sort_values("date"),
-        x="date",
-        y="kwh_produits",
-        color_discrete_sequence=[COULEURS.get(site_choisi, "#10B981")],
-        labels={"date": "", "kwh_produits": "Production (kWh)"},
+    col_tj, col_mj = st.columns([3, 1])
+    with col_tj:
+        st.subheader(f"Production journalière — {site_choisi}")
+    with col_mj:
+        superposer_meteo_jour = st.toggle("☀️ Ensoleillement (60 j)", value=True)
+
+    df_jour_site = dfy.sort_values("date").copy()
+    df_meteo_j_site = pd.DataFrame()
+    if superposer_meteo_jour and meteo and not meteo["daily"].empty:
+        df_meteo_j_site = meteo["daily"][
+            (meteo["daily"]["date"] >= df_jour_site["date"].min())
+            & (meteo["daily"]["date"] <= df_jour_site["date"].max())
+        ].copy()
+
+    fig_jour = make_subplots(specs=[[{"secondary_y": True}]])
+    fig_jour.add_trace(
+        go.Bar(
+            x=df_jour_site["date"],
+            y=df_jour_site["kwh_produits"],
+            name="Production (kWh)",
+            marker_color=COULEURS.get(site_choisi, "#10B981"),
+            hovertemplate="%{x|%d/%m/%Y} : %{y:.0f} kWh<extra></extra>",
+        ),
+        secondary_y=False,
     )
-    fig_jour.update_layout(margin=dict(t=20, b=10), showlegend=False)
+    if not df_meteo_j_site.empty:
+        fig_jour.add_trace(
+            go.Scatter(
+                x=df_meteo_j_site["date"],
+                y=df_meteo_j_site["irrad_kwh_m2"],
+                name="☀️ Irradiation solaire (kWh/m²)",
+                mode="lines",
+                line=dict(color="#FACC15", width=2),
+                customdata=df_meteo_j_site[["meteo_label", "soleil_h"]],
+                hovertemplate=(
+                    "☀️ Irradiation : %{y:.2f} kWh/m² "
+                    "(%{customdata[0]}, %{customdata[1]:.1f} h soleil)<extra></extra>"
+                ),
+            ),
+            secondary_y=True,
+        )
+
+    fig_jour.update_yaxes(title_text="Production (kWh)", secondary_y=False, rangemode="tozero")
+    if not df_meteo_j_site.empty:
+        fig_jour.update_yaxes(
+            title_text="Irradiation (kWh/m²)",
+            secondary_y=True,
+            rangemode="tozero",
+            showgrid=False,
+        )
+    fig_jour.update_layout(
+        margin=dict(t=20, b=10),
+        legend=dict(orientation="h", y=-0.22, title=None),
+        hovermode="x unified",
+    )
     st.plotly_chart(fig_jour, width="stretch")
 
 st.divider()
@@ -966,4 +1196,4 @@ ast.parse(code)
 with open("dashboard.py", "w", encoding="utf-8", newline="\n") as f:
     f.write(code)
 py_compile.compile("dashboard.py", doraise=True)
-print("OK - dashboard.py généré et compilé avec succès (", len(code.splitlines()), "lignes)")
+print("OK - dashboard.py compilé avec intégration météo complète (", len(code.splitlines()), "lignes)")
