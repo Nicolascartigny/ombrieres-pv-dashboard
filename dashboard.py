@@ -1,12 +1,4 @@
-import ast
-import os
-import py_compile
-
-for f in os.listdir("."):
-    if f.startswith("dashboard") and f.endswith(".py"):
-        os.remove(f)
-
-code = '''"""Tableau de bord Streamlit : suivi des installations photovoltaïques Mauges Énergies."""
+"""Tableau de bord Streamlit : suivi des installations photovoltaïques Mauges Énergies."""
 import calendar
 import json
 import os
@@ -51,7 +43,7 @@ st.set_page_config(page_title="Suivi Installations PV · Mauges Énergies", page
 
 
 def fmt(x, nd=0):
-    return f"{x:,.{nd}f}".replace(",", "\\u00a0").replace(".", ",")
+    return f"{x:,.{nd}f}".replace(",", "\u00a0").replace(".", ",")
 
 
 def _get_secret(key: str, default=None):
@@ -191,16 +183,32 @@ FS_URL = "https://eu5.fusionsolar.huawei.com"
 
 
 @st.cache_data(ttl=600)
-def get_courbe_horaire(target_date: date):
-    """Interroge les comptes API FusionSolar configurés pour récupérer la puissance heure par heure."""
+def get_fusionsolar_live(target_date: date):
+    """Interroge chaque compte FusionSolar en une seule session : courbe horaire, état santé et alarmes."""
     comptes = [(u, p) for u, p in [(FS_USER, FS_PASS), (FS_USER_2, FS_PASS_2)] if u and p]
     if not comptes:
-        return pd.DataFrame(), "Identifiants FusionSolar introuvables dans les secrets Streamlit."
+        return {
+            "courbe": pd.DataFrame(),
+            "etats_stations": {},
+            "alarmes": [],
+            "erreurs_comptes": ["Identifiants FusionSolar introuvables dans les secrets Streamlit."],
+            "verif_ok": False,
+            "erreur": "Identifiants FusionSolar introuvables dans les secrets Streamlit.",
+        }
 
     lignes = []
-    derniere_erreur = None
+    etats_stations = {}
+    alarmes_fs = []
+    erreurs_comptes = []
+    verif_ok = False
+
     ts = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=TZ)
     collect_time_ms = int(ts.timestamp() * 1000)
+    now_dt = datetime.now(TZ)
+    # Fenêtre de 29 jours pour rester strictement sous la limite de 30 jours imposée par getAlarmList
+    begin_ms = int((now_dt - timedelta(days=29)).timestamp() * 1000)
+    end_ms = int(now_dt.timestamp() * 1000)
+    sev_labels = {1: "Critique", 2: "Majeure", 3: "Mineure", 4: "Avertissement"}
 
     for fs_u, fs_p in comptes:
         session = requests.Session()
@@ -219,7 +227,10 @@ def get_courbe_horaire(target_date: date):
                 or session.cookies.get("XSRF-TOKEN")
             )
             if not login_data.get("success") or not token:
-                derniere_erreur = f"Connexion refusée par Huawei ({fs_u})."
+                if login_data.get("failCode") == 407:
+                    erreurs_comptes.append(f"Limite de fréquence atteinte sur Huawei ({fs_u}), réessayez dans quelques minutes.")
+                else:
+                    erreurs_comptes.append(f"Connexion refusée par Huawei ({fs_u}).")
                 continue
 
             auth_headers = {**headers, "X-SRX-TOKEN": token, "xsrf-token": token}
@@ -229,7 +240,14 @@ def get_courbe_horaire(target_date: date):
                 json={},
                 timeout=15,
             )
-            stations = dev_resp.json().get("data", [])
+            dev_data = dev_resp.json().get("data")
+            if isinstance(dev_data, list):
+                stations = dev_data
+            elif isinstance(dev_data, dict):
+                stations = dev_data.get("list") or []
+            else:
+                stations = []
+
             stations_map = {}
             for s in stations:
                 code = s.get("plantCode") or s.get("stationCode")
@@ -241,16 +259,109 @@ def get_courbe_horaire(target_date: date):
             if not stations_map:
                 continue
 
+            codes_str = ",".join(stations_map.keys())
+
+            # A. État temps réel des centrales (1: déconnectée, 2: en défaut, 3: saine)
+            try:
+                real_resp = session.post(
+                    f"{FS_URL}/thirdData/getStationRealKpi",
+                    headers=auth_headers,
+                    json={"stationCodes": codes_str},
+                    timeout=15,
+                )
+                real_json = real_resp.json()
+                if real_json.get("success") or real_json.get("failCode", 0) == 0:
+                    real_data = real_json.get("data") or []
+                    real_items = real_data if isinstance(real_data, list) else (real_data.get("list") or [])
+                    for item in real_items:
+                        code = item.get("stationCode") or item.get("plantCode")
+                        site_nom = stations_map.get(code)
+                        if not site_nom:
+                            continue
+                        data_map = item.get("dataItemMap") or {}
+                        raw_state = data_map.get("real_health_state")
+                        health_state = None
+                        if raw_state is not None and str(raw_state).strip() != "":
+                            try:
+                                health_state = int(float(str(raw_state).strip()))
+                            except (TypeError, ValueError):
+                                health_state = None
+                        raw_day = data_map.get("day_power")
+                        day_power = None
+                        if raw_day is not None and str(raw_day).strip() != "":
+                            try:
+                                day_power = float(raw_day)
+                            except (TypeError, ValueError):
+                                day_power = None
+                        etats_stations[site_nom] = {
+                            "code": code,
+                            "health_state": health_state,
+                            "day_power_kwh": day_power,
+                        }
+                    verif_ok = True
+                else:
+                    erreurs_comptes.append(f"État temps réel indisponible ({fs_u}).")
+            except Exception as e:
+                erreurs_comptes.append(f"Erreur état temps réel ({fs_u}) : {e}")
+
+            # B. Alarmes actives des 29 derniers jours (non bloquant si refusé par l'API)
+            try:
+                alarm_resp = session.post(
+                    f"{FS_URL}/thirdData/getAlarmList",
+                    headers=auth_headers,
+                    json={
+                        "stationCodes": codes_str,
+                        "beginTime": begin_ms,
+                        "endTime": end_ms,
+                        "language": "fr_FR",
+                    },
+                    timeout=15,
+                )
+                alarm_json = alarm_resp.json()
+                if alarm_json.get("success") or alarm_json.get("failCode", 0) == 0:
+                    alarm_data = alarm_json.get("data") or []
+                    alarm_items = alarm_data if isinstance(alarm_data, list) else (alarm_data.get("list") or [])
+                    for al in alarm_items:
+                        raw_status = al.get("status")
+                        try:
+                            status_int = int(raw_status) if raw_status is not None else 1
+                        except (TypeError, ValueError):
+                            status_int = 1
+                        # 1: non traitée (active), 2: acquittée, 3: en cours de traitement
+                        if status_int not in (1, 2, 3):
+                            continue
+                        code = al.get("stationCode") or al.get("plantCode")
+                        site_nom = stations_map.get(code) or al.get("stationName") or str(code)
+                        raw_lev = al.get("lev")
+                        try:
+                            lev_int = int(raw_lev) if raw_lev is not None else 4
+                        except (TypeError, ValueError):
+                            lev_int = 4
+                        alarmes_fs.append({
+                            "source": "FusionSolar",
+                            "site": site_nom,
+                            "type": "alarme",
+                            "equipement": al.get("devName") or "Centrale",
+                            "message": al.get("alarmName") or "Alarme active",
+                            "severite": sev_labels.get(lev_int, f"Niveau {lev_int}"),
+                            "lev": lev_int,
+                        })
+            except Exception:
+                pass
+
+            # C. Courbe horaire du jour
             kpi_resp = session.post(
                 f"{FS_URL}/thirdData/getKpiStationHour",
                 headers=auth_headers,
-                json={"stationCodes": ",".join(stations_map.keys()), "collectTime": collect_time_ms},
+                json={"stationCodes": codes_str, "collectTime": collect_time_ms},
                 timeout=15,
             )
-            for item in kpi_resp.json().get("data", []):
+            kpi_data = kpi_resp.json().get("data") or []
+            kpi_items = kpi_data if isinstance(kpi_data, list) else (kpi_data.get("list") or [])
+            for item in kpi_items:
                 code = item.get("stationCode") or item.get("plantCode")
                 site_nom = stations_map.get(code, code)
-                data_map = item.get("dataItemMap", {})
+                data_map = item.get("dataItemMap") or {}
                 collect_dt = datetime.fromtimestamp(item.get("collectTime", 0) / 1000, tz=TZ)
                 puissance = data_map.get("inverter_power") or data_map.get("active_power") or 0.0
                 lignes.append({
@@ -259,15 +370,24 @@ def get_courbe_horaire(target_date: date):
                     "puissance_kw": float(puissance),
                 })
         except Exception as e:
-            derniere_erreur = f"Erreur de communication : {e}"
+            erreurs_comptes.append(f"Erreur de communication ({fs_u}) : {e}")
 
-    if lignes:
-        return pd.DataFrame(lignes), None
-    return pd.DataFrame(), derniere_erreur or "Aucune mesure horaire retournée par Huawei pour cette journée."
+    df_courbe = pd.DataFrame(lignes) if lignes else pd.DataFrame()
+    erreur_msg = " | ".join(erreurs_comptes) if (not lignes and erreurs_comptes) else (
+        None if lignes else "Aucune mesure horaire retournée par Huawei pour cette journée."
+    )
+    return {
+        "courbe": df_courbe,
+        "etats_stations": etats_stations,
+        "alarmes": alarmes_fs,
+        "erreurs_comptes": erreurs_comptes,
+        "verif_ok": verif_ok,
+        "erreur": erreur_msg,
+    }
 
 
 @st.cache_data(ttl=300)
-def get_alarmes_actives():
+def get_alarmes_sma():
     """Vérifie les états d'équipements remontés dans sma_live.json."""
     alarmes = []
     if SMA_LIVE_PATH.exists():
@@ -278,13 +398,71 @@ def get_alarmes_actives():
                 for eq in site_info.get("equipements", []):
                     if eq.get("etat") not in (307, None):
                         alarmes.append({
+                            "source": "SMA",
                             "site": nom_site,
-                            "equipement": eq.get("nom"),
-                            "code": eq.get("etat"),
+                            "type": "defaut",
+                            "equipement": eq.get("nom") or "Équipement SMA",
+                            "message": f"Code état SMA {eq.get('etat')}",
+                            "severite": "Défaut",
+                            "lev": 1,
                         })
         except Exception:
             pass
     return alarmes
+
+
+def construire_alertes_parc(fs_live: dict, alarmes_sma: list) -> list:
+    """Agrège les déconnexions/défauts FusionSolar, les alarmes actives et les alertes SMA."""
+    alertes = []
+    etats = fs_live.get("etats_stations", {})
+    df_c = fs_live.get("courbe")
+
+    # Filet de sécurité si Huawei ne renvoie pas real_health_state mais que >= 2 sites produisent
+    sites_actifs_jour = set()
+    if df_c is not None and not df_c.empty:
+        sites_actifs_jour = set(df_c.loc[df_c["puissance_kw"] >= 2.0, "site"].unique())
+
+    for site_nom, info in etats.items():
+        if not SITE_CFG_PAR_NOM.get(site_nom, {}).get("en_service", True):
+            continue
+        state = info.get("health_state")
+        day_p = info.get("day_power_kwh")
+        detail_jour = f" · {fmt(day_p, 2)} kWh aujourd'hui" if day_p is not None else ""
+
+        if state == 1:
+            alertes.append({
+                "source": "FusionSolar",
+                "site": site_nom,
+                "type": "deconnectee",
+                "equipement": "Centrale",
+                "message": f"Déconnectée (hors ligne{detail_jour})",
+                "severite": "Critique",
+                "lev": 1,
+            })
+        elif state == 2:
+            alertes.append({
+                "source": "FusionSolar",
+                "site": site_nom,
+                "type": "defaut",
+                "equipement": "Centrale",
+                "message": f"En défaut technique ({detail_jour.lstrip(' · ') or 'à vérifier sur FusionSolar'})",
+                "severite": "Majeure",
+                "lev": 1,
+            })
+        elif state is None and len(sites_actifs_jour) >= 2 and site_nom not in sites_actifs_jour:
+            alertes.append({
+                "source": "FusionSolar",
+                "site": site_nom,
+                "type": "sans_donnees",
+                "equipement": "Centrale",
+                "message": "Aucune production remontée alors que les autres centrales produisent",
+                "severite": "Avertissement",
+                "lev": 2,
+            })
+
+    alertes.extend(fs_live.get("alarmes", []))
+    alertes.extend(alarmes_sma)
+    return alertes
 
 
 def declencher_collecte_github():
@@ -314,11 +492,13 @@ def declencher_collecte_github():
 # =====================================================================
 nb_ombrieres = sum(1 for s in SITES_REF.values() if s.get("categorie", "Ombrière") == "Ombrière")
 nb_toitures = sum(1 for s in SITES_REF.values() if s.get("categorie") == "Toiture")
+nb_en_service = sum(1 for s in SITES_REF.values() if s.get("en_service", True))
 kwc_parc = sum(float(s.get("kwc", 0)) for s in SITES_REF.values()) or PUISSANCE_ANNONCEE_KWC
 
 st.title("⚡ Suivi & performance des installations photovoltaïques")
 st.caption(
-    f"Mauges Énergies · {len(SITES_REF)} sites ({nb_ombrieres} ombrières + {nb_toitures} toitures) · {fmt(kwc_parc, 1)} kWc"
+    f"Mauges Énergies · {len(SITES_REF)} sites ({nb_ombrieres} ombrières + {nb_toitures} toitures, "
+    f"dont {nb_en_service} en service) · {fmt(kwc_parc, 1)} kWc"
 )
 
 df_all = load_data()
@@ -331,6 +511,10 @@ df_all["site"] = df_all["site_key"].map(lambda k: SITES_REF[k]["nom"])
 df_all["kwc"] = df_all["site_key"].map(lambda k: float(SITES_REF[k]["kwc"]))
 
 meteo = get_donnees_meteo()
+
+with st.spinner("Vérification de l'état en direct des centrales..."):
+    fs_live = get_fusionsolar_live(date.today())
+alertes_parc = construire_alertes_parc(fs_live, get_alarmes_sma())
 
 # --- BARRE LATÉRALE ---
 with st.sidebar:
@@ -362,6 +546,11 @@ with st.sidebar:
             return "🌐 Vue globale (Tous les sites)"
         cat = SITE_CFG_PAR_NOM.get(opt, {}).get("categorie", "Ombrière")
         icone = "🏢" if cat == "Toiture" else "⚡"
+        h_state = fs_live.get("etats_stations", {}).get(opt, {}).get("health_state")
+        if h_state == 1:
+            return f"{icone} {opt} · 🔴 hors ligne"
+        if h_state == 2:
+            return f"{icone} {opt} · ⚠️ défaut"
         return f"{icone} {opt}"
 
     site_choisi = st.radio(
@@ -467,12 +656,51 @@ if not dfy.empty:
         f"{fmt(total_annee / 1000, 1)} / {fmt(objectif_annuel_mwh, 0)} MWh",
     )
 
-    alarmes = get_alarmes_actives()
-    if alarmes:
-        details = ", ".join(f"{a['site']} ({a['equipement']})" for a in alarmes)
-        st.error(f"🚨 **Attention :** {len(alarmes)} alerte(s) technique(s) active(s) : {details}")
+    alertes_affichees = (
+        alertes_parc
+        if site_choisi == "Tous les sites"
+        else [a for a in alertes_parc if a["site"] == site_choisi]
+    )
+    erreurs_fs = fs_live.get("erreurs_comptes", [])
+    est_fs_actif = (
+        site_choisi == "Tous les sites"
+        or (
+            SITE_CFG_PAR_NOM.get(site_choisi, {}).get("fabricant") == "fusionsolar"
+            and SITE_CFG_PAR_NOM.get(site_choisi, {}).get("en_service", True)
+        )
+    )
+
+    if alertes_affichees:
+        critiques = [a for a in alertes_affichees if a["type"] in ("deconnectee", "defaut") or a.get("lev", 4) <= 2]
+        lignes_al = [f"- **{a['site']}** ({a['equipement']}) — {a['message']}" for a in alertes_affichees]
+        entete = (
+            f"🚨 **Attention : {len(alertes_affichees)} alerte(s) / déconnexion(s) active(s)**\n\n"
+            if critiques
+            else f"⚠️ **{len(alertes_affichees)} avertissement(s) actif(s)**\n\n"
+        )
+        if len(lignes_al) <= 4:
+            if critiques:
+                st.error(entete + "\n".join(lignes_al))
+            else:
+                st.warning(entete + "\n".join(lignes_al))
+        else:
+            if critiques:
+                st.error(entete + "\n".join(lignes_al[:3]))
+            else:
+                st.warning(entete + "\n".join(lignes_al[:3]))
+            with st.expander(f"Voir les {len(lignes_al)} alertes en détail"):
+                st.markdown("\n".join(lignes_al))
+    elif est_fs_actif and (not fs_live.get("verif_ok") or erreurs_fs):
+        detail_err = " · ".join(erreurs_fs) if erreurs_fs else "Réponse FusionSolar incomplète."
+        st.warning(
+            f"⚠️ **État du parc :** Vérification FusionSolar indisponible ou partielle ({detail_err}). "
+            "Seules les alertes SMA ont pu être confirmées."
+        )
     else:
-        st.success("✅ **État du parc :** Tous les onduleurs et centrales fonctionnent normalement (aucun défaut actif).")
+        if site_choisi == "Tous les sites":
+            st.success("✅ **État du parc :** Toutes les centrales et onduleurs surveillés sont en ligne (aucun défaut ni déconnexion actif).")
+        else:
+            st.success(f"✅ **État du site :** **{site_choisi}** est en ligne (aucun défaut actif).")
 
     # --- DIAGNOSTIC MÉTÉO & RATIO DE PERFORMANCE (PR) ---
     if meteo and not meteo["daily"].empty:
@@ -544,29 +772,51 @@ if not dfy.empty:
                     })
                     st.dataframe(tab_diag, width="stretch", hide_index=True)
 
-    sites_attente = [
+    # Distinction nette entre les sites non encore mis en service et ceux en attente d'API
+    sites_non_mes = [
         s["nom"] for s in SITES_REF.values()
-        if not s.get("api_active", True) and s["nom"] not in sites_actifs
+        if not s.get("en_service", True) and s["nom"] not in sites_actifs
     ]
-    if sites_attente and site_choisi == "Tous les sites":
-        st.info(f"ℹ️ Installations en service en attente de raccordement API : {', '.join(sites_attente)}")
+    sites_attente_api = [
+        s["nom"] for s in SITES_REF.values()
+        if s.get("en_service", True) and not s.get("api_active", True) and s["nom"] not in sites_actifs
+    ]
+    if site_choisi == "Tous les sites" and (sites_non_mes or sites_attente_api):
+        lignes_statut = []
+        if sites_non_mes:
+            lignes_statut.append(f"⏳ **En attente de mise en service Enedis :** {', '.join(sites_non_mes)}")
+        if sites_attente_api:
+            lignes_statut.append(f"🔌 **En service, en attente de raccordement API :** {', '.join(sites_attente_api)}")
+        st.info("\n\n".join(lignes_statut))
 
     st.divider()
 else:
     cfg_vide = SITE_CFG_PAR_NOM.get(site_choisi, {})
     fab = cfg_vide.get("fabricant", "").upper()
-    if cfg_vide and not cfg_vide.get("api_active", True):
-        st.info(
-            f"🔌 **{site_choisi}** — Installation **en service** (supervision **{fab}**).\\n\\n"
-            f"La remontée automatique est en attente des clés API {fab}."
-        )
-        st.stop()
-    elif cfg_vide:
+    if cfg_vide:
         f1, f2, f3, f4 = st.columns(4)
         f1.metric("Type d'installation", cfg_vide.get("categorie", "Ombrière"))
         f2.metric("Puissance installée", f"{fmt(float(cfg_vide.get('kwc', 0)), 1)} kWc")
         f3.metric("Objectif annuel", f"{fmt(float(cfg_vide.get('objectif_mwh', 0)), 1)} MWh")
         f4.metric("Tarif de valorisation", f"{fmt(float(cfg_vide.get('tarif_eur_mwh', 95.0)), 1)} €/MWh")
+
+    if cfg_vide and not cfg_vide.get("en_service", True):
+        detail = cfg_vide.get(
+            "statut_detail",
+            "En attente de mise en service auprès d'Enedis.",
+        )
+        st.info(
+            f"⏳ **{site_choisi}** — Installation **pas encore en service**.\n\n"
+            f"{detail}"
+        )
+        st.stop()
+    elif cfg_vide and not cfg_vide.get("api_active", True):
+        st.info(
+            f"🔌 **{site_choisi}** — Installation **en service** (supervision **{fab}**).\n\n"
+            f"La remontée automatique est en attente des clés API {fab}."
+        )
+        st.stop()
+    elif cfg_vide:
         st.info(
             f"ℹ️ **{site_choisi}** est bien raccordée à l'API **{fab}** (courbe en direct ci-dessous). "
             "L'historique journalier sera chargé lors de la prochaine exécution de la collecte GitHub Actions."
@@ -583,8 +833,8 @@ with col_titre_dir:
 with col_opt_dir:
     afficher_meteo_direct = st.toggle("☀️ Afficher l'ensoleillement (W/m²)", value=True)
 
-with st.spinner("Récupération des données en temps réel..."):
-    df_direct, direct_err = get_courbe_horaire(date.today())
+df_direct = fs_live["courbe"].copy()
+direct_err = fs_live["erreur"]
 
 sma_updated_label = None
 if SMA_LIVE_PATH.exists():
@@ -1199,28 +1449,3 @@ with st.expander("Données journalières récentes"):
         width="stretch",
         hide_index=True,
     )
-'''
-
-ast.parse(code)
-with open("dashboard.py", "w", encoding="utf-8", newline="\n") as f:
-    f.write(code)
-py_compile.compile("dashboard.py", doraise=True)
-
-# Vérification de l'ordre généré avec SITES_REF
-SITES_TEST = {
-    "JUMELLIERE": {"nom": "La Jumellière (CEA)", "kwc": 270.0, "categorie": "Ombrière"},
-    "MINIERES": {"nom": "Les Minières (MSE)", "kwc": 190.0, "categorie": "Ombrière"},
-    "POLE_SANTE": {"nom": "Pôle Santé (ODA)", "kwc": 175.0, "categorie": "Ombrière"},
-    "MAUGES_COM": {"nom": "Mauges Communauté (MC)", "kwc": 127.0, "categorie": "Ombrière"},
-    "LA_LOGE": {"nom": "La Loge (BEM)", "kwc": 127.0, "categorie": "Ombrière"},
-    "COMPLEXE_SPORTIF": {"nom": "Complexe Sportif (SEV)", "kwc": 97.0, "categorie": "Ombrière"},
-    "Déchèterie St Germain": {"nom": "Déchèterie St Germain (SEV)", "kwc": 22.0, "categorie": "Toiture"},
-    "SMA_CTT_ST_ANDRE": {"nom": "CTT Est St-André (SEV)", "kwc": 90.2, "categorie": "Toiture"},
-    "DECHETERIE_JALLAIS": {"nom": "Déchèterie de Jallais (BEM)", "kwc": 36.0, "categorie": "Toiture"},
-    "TOITURE_POLE_SANTE_SEV": {"nom": "Toiture Pôle Santé (SEV)", "kwc": 126.0, "categorie": "Toiture"},
-}
-omb = sorted([s for s in SITES_TEST.values() if s["categorie"] == "Ombrière"], key=lambda s: (-s["kwc"], s["nom"]))
-toi = sorted([s for s in SITES_TEST.values() if s["categorie"] == "Toiture"], key=lambda s: (-s["kwc"], s["nom"]))
-print("Ordre barre latérale :")
-for item in ["🌐 Vue globale (Tous les sites)"] + [f"⚡ {s['nom']} ({s['kwc']} kWc)" for s in omb] + [f"🏢 {s['nom']} ({s['kwc']} kWc)" for s in toi]:
-    print(" -", item)
