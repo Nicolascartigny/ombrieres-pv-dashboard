@@ -827,9 +827,19 @@ else:
         st.stop()
 
 # ---------------------------------------------------------------- 1. Graphique en Direct
-col_titre_dir, col_opt_dir = st.columns([3, 1])
+col_titre_dir, col_mode_dir, col_opt_dir = st.columns([2.1, 1.6, 1.3])
+with col_mode_dir:
+    mode_direct = st.radio(
+        "Affichage puissance en direct",
+        ["Relative (kW/kWc)", "Brute (kW)"],
+        index=0,
+        horizontal=True,
+        label_visibility="collapsed",
+    )
+mode_relatif = mode_direct.startswith("Relative")
 with col_titre_dir:
-    st.subheader("⚡ Puissance en direct (Aujourd'hui)")
+    titre_direct = "⚡ Puissance relative en direct (Aujourd'hui)" if mode_relatif else "⚡ Puissance en direct (Aujourd'hui)"
+    st.subheader(titre_direct)
 with col_opt_dir:
     afficher_meteo_direct = st.toggle("☀️ Afficher l'ensoleillement (W/m²)", value=True)
 
@@ -890,6 +900,14 @@ if df_direct is not None and not df_direct.empty and site_choisi != "Tous les si
 if df_direct is not None and not df_direct.empty:
     df_direct = df_direct.groupby(["site", "heure"], as_index=False)["puissance_kw"].max()
     df_direct["heure_dt"] = pd.to_datetime(date.today().isoformat() + " " + df_direct["heure"])
+    df_direct["kwc"] = df_direct["site"].map(
+        lambda nom: float(SITE_CFG_PAR_NOM.get(nom, {}).get("kwc", 0) or 0)
+    )
+    df_direct["puissance_kw_kwc"] = df_direct.apply(
+        lambda r: (r["puissance_kw"] / r["kwc"]) if r["kwc"] > 0 else None,
+        axis=1,
+    )
+    df_direct["pct_crete"] = df_direct["puissance_kw_kwc"] * 100.0
 
     actifs_dir = df_direct[df_direct["puissance_kw"] > 0]
     if not actifs_dir.empty:
@@ -937,28 +955,77 @@ if df_direct is not None and not df_direct.empty:
     sites_courbe = sorted(df_direct["site"].unique())
     for s_nom in sites_courbe:
         sub = df_direct[df_direct["site"] == s_nom]
-        fig_direct.add_trace(
-            go.Scatter(
-                x=sub["heure_dt"],
-                y=sub["puissance_kw"],
-                name=s_nom,
-                mode="lines+markers",
-                line=dict(color=COULEURS.get(s_nom, "#10B981"), width=2.5),
-                marker=dict(size=5),
-                hovertemplate=f"{s_nom} : %{{y:.1f}} kW<extra></extra>",
-            ),
-            secondary_y=False,
-        )
+        if mode_relatif:
+            sub = sub[sub["puissance_kw_kwc"].notna()]
+            if sub.empty:
+                continue
+            kwc_val = float(sub["kwc"].iloc[0])
+            kwc_txt = fmt(kwc_val, 1 if (kwc_val % 1) else 0)
+            fig_direct.add_trace(
+                go.Scatter(
+                    x=sub["heure_dt"],
+                    y=sub["puissance_kw_kwc"],
+                    name=s_nom,
+                    mode="lines+markers",
+                    line=dict(color=COULEURS.get(s_nom, "#10B981"), width=2.5),
+                    marker=dict(size=5),
+                    customdata=sub[["pct_crete", "puissance_kw"]],
+                    hovertemplate=(
+                        f"{s_nom} : %{{y:.2f}} kW/kWc "
+                        f"(%{{customdata[0]:.1f}} % · %{{customdata[1]:.1f}} kW / {kwc_txt} kWc)<extra></extra>"
+                    ),
+                ),
+                secondary_y=False,
+            )
+        else:
+            fig_direct.add_trace(
+                go.Scatter(
+                    x=sub["heure_dt"],
+                    y=sub["puissance_kw"],
+                    name=s_nom,
+                    mode="lines+markers",
+                    line=dict(color=COULEURS.get(s_nom, "#10B981"), width=2.5),
+                    marker=dict(size=5),
+                    hovertemplate=f"{s_nom} : %{{y:.1f}} kW<extra></extra>",
+                ),
+                secondary_y=False,
+            )
 
     fig_direct.update_xaxes(tickformat="%H:%M", hoverformat="%H:%M")
-    fig_direct.update_yaxes(title_text="Puissance (kW)", secondary_y=False, rangemode="tozero")
-    if not df_meteo_h.empty:
-        fig_direct.update_yaxes(
-            title_text="Ensoleillement (W/m²)",
-            secondary_y=True,
-            rangemode="tozero",
-            showgrid=False,
-        )
+    if mode_relatif:
+        if not df_meteo_h.empty:
+            max_rel = float(df_direct["puissance_kw_kwc"].dropna().max()) if df_direct["puissance_kw_kwc"].notna().any() else 0.0
+            max_irrad = float(df_meteo_h["irradiance_wm2"].dropna().max()) if df_meteo_h["irradiance_wm2"].notna().any() else 0.0
+            # Échelles alignées : 1,00 kW/kWc correspond théoriquement à 1 000 W/m²
+            top_rel = max(max_rel, max_irrad / 1000.0, 0.1) * 1.15
+            fig_direct.update_yaxes(
+                title_text="Puissance relative (kW/kWc)",
+                secondary_y=False,
+                range=[0, top_rel],
+                tickformat=".2f",
+            )
+            fig_direct.update_yaxes(
+                title_text="Ensoleillement (W/m²)",
+                secondary_y=True,
+                range=[0, top_rel * 1000.0],
+                showgrid=False,
+            )
+        else:
+            fig_direct.update_yaxes(
+                title_text="Puissance relative (kW/kWc)",
+                secondary_y=False,
+                rangemode="tozero",
+                tickformat=".2f",
+            )
+    else:
+        fig_direct.update_yaxes(title_text="Puissance (kW)", secondary_y=False, rangemode="tozero")
+        if not df_meteo_h.empty:
+            fig_direct.update_yaxes(
+                title_text="Ensoleillement (W/m²)",
+                secondary_y=True,
+                rangemode="tozero",
+                showgrid=False,
+            )
     fig_direct.update_layout(
         margin=dict(t=30, b=10),
         legend=dict(orientation="h", y=-0.25, title=None),
@@ -969,6 +1036,13 @@ if df_direct is not None and not df_direct.empty:
     note_direct = "Données FusionSolar (pas horaire, délai 1 à 2 h) et SMA ennexOS (pas 15 min)."
     if sma_updated_label:
         note_direct += f" Dernier relevé SMA à {sma_updated_label}."
+    if mode_relatif:
+        note_direct += (
+            " Puissance relative (kW/kWc) = puissance ÷ kWc installé (0,30 kW/kWc = 30 % de capacité ; "
+            "équivaut numériquement aux kWh/kWc sur un pas d'une heure)."
+        )
+        if not df_meteo_h.empty:
+            note_direct += " Échelles alignées : 1,00 kW/kWc ↔ 1 000 W/m²."
     if not df_meteo_h.empty:
         dernier_pt_m = df_meteo_h.dropna(subset=["irradiance_wm2"]).iloc[-1]
         note_direct += (
