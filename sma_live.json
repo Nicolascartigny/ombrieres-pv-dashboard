@@ -1,9 +1,9 @@
 {
-  "updated_at": "2026-12-24 13:57:22",
+  "updated_at": "2026-12-24 17:02:14",
   "sites": {
     "SMA_CTT_ST_ANDRE": {
       "nom": "CTT Est St-André (SEV)",
-      "puissance_direct_kw": 12.24,
+      "puissance_direct_kw": 0.0,
       "equipements": [
         {
           "nom": "ONDULEUR 01",
@@ -293,7 +293,67 @@
         {
           "timestamp": "2026-12-24 14:00:00",
           "heure": "14:00",
-          "puissance_kw": 21.35
+          "puissance_kw": 16.06
+        },
+        {
+          "timestamp": "2026-12-24 14:15:00",
+          "heure": "14:15",
+          "puissance_kw": 19.18
+        },
+        {
+          "timestamp": "2026-12-24 14:30:00",
+          "heure": "14:30",
+          "puissance_kw": 19.63
+        },
+        {
+          "timestamp": "2026-12-24 14:45:00",
+          "heure": "14:45",
+          "puissance_kw": 25.22
+        },
+        {
+          "timestamp": "2026-12-24 15:00:00",
+          "heure": "15:00",
+          "puissance_kw": 19.05
+        },
+        {
+          "timestamp": "2026-12-24 15:15:00",
+          "heure": "15:15",
+          "puissance_kw": 16.23
+        },
+        {
+          "timestamp": "2026-12-24 15:30:00",
+          "heure": "15:30",
+          "puissance_kw": 14.61
+        },
+        {
+          "timestamp": "2026-12-24 15:45:00",
+          "heure": "15:45",
+          "puissance_kw": 10.11
+        },
+        {
+          "timestamp": "2026-12-24 16:00:00",
+          "heure": "16:00",
+          "puissance_kw": 9.0
+        },
+        {
+          "timestamp": "2026-12-24 16:15:00",
+          "heure": "16:15",
+          "puissance_kw": 4.91
+        },
+        {
+          "timestamp": "2026-12-24 16:30:00",
+          "heure": "16:30",
+          "puissance_kw": 3.04
+        },
+        {
+          "timestamp": "2026-12-24 16:45:00",
+          "heure": "16:45",
+          "puissance_kw": 1.46
+        },
+        {
+          "timestamp": "2026-12-24 17:00:00",
+          "heure": "17:00",
+          "puissance_kw": 0.67
         }
       ]
     }
