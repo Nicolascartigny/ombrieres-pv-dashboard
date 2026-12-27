@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-27 16:49:20",
+  "updated_at": "2026-12-27 18:40:10",
   "sites": {
     "SMA_CTT_ST_ANDRE": {
       "nom": "CTT Est St-André (SEV)",
@@ -349,6 +349,46 @@
           "timestamp": "2026-12-27 16:45:00",
           "heure": "16:45",
           "puissance_kw": 0.34
+        },
+        {
+          "timestamp": "2026-12-27 17:00:00",
+          "heure": "17:00",
+          "puissance_kw": 0.03
+        },
+        {
+          "timestamp": "2026-12-27 17:15:00",
+          "heure": "17:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-27 17:30:00",
+          "heure": "17:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-27 17:45:00",
+          "heure": "17:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-27 18:00:00",
+          "heure": "18:00",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-27 18:15:00",
+          "heure": "18:15",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-27 18:30:00",
+          "heure": "18:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-27 18:45:00",
+          "heure": "18:45",
+          "puissance_kw": 0.0
         }
       ]
     }
