@@ -1,9 +1,9 @@
 {
-  "updated_at": "2026-12-31 14:40:31",
+  "updated_at": "2026-12-31 17:55:36",
   "sites": {
     "SMA_CTT_ST_ANDRE": {
       "nom": "CTT Est St-André (SEV)",
-      "puissance_direct_kw": 23.35,
+      "puissance_direct_kw": 0.0,
       "equipements": [
         {
           "nom": "ONDULEUR 01",
@@ -308,7 +308,72 @@
         {
           "timestamp": "2026-12-31 14:45:00",
           "heure": "14:45",
-          "puissance_kw": 18.04
+          "puissance_kw": 21.54
+        },
+        {
+          "timestamp": "2026-12-31 15:00:00",
+          "heure": "15:00",
+          "puissance_kw": 9.85
+        },
+        {
+          "timestamp": "2026-12-31 15:15:00",
+          "heure": "15:15",
+          "puissance_kw": 2.69
+        },
+        {
+          "timestamp": "2026-12-31 15:30:00",
+          "heure": "15:30",
+          "puissance_kw": 12.13
+        },
+        {
+          "timestamp": "2026-12-31 15:45:00",
+          "heure": "15:45",
+          "puissance_kw": 15.13
+        },
+        {
+          "timestamp": "2026-12-31 16:00:00",
+          "heure": "16:00",
+          "puissance_kw": 13.03
+        },
+        {
+          "timestamp": "2026-12-31 16:15:00",
+          "heure": "16:15",
+          "puissance_kw": 3.38
+        },
+        {
+          "timestamp": "2026-12-31 16:30:00",
+          "heure": "16:30",
+          "puissance_kw": 7.31
+        },
+        {
+          "timestamp": "2026-12-31 16:45:00",
+          "heure": "16:45",
+          "puissance_kw": 6.37
+        },
+        {
+          "timestamp": "2026-12-31 17:00:00",
+          "heure": "17:00",
+          "puissance_kw": 0.7
+        },
+        {
+          "timestamp": "2026-12-31 17:15:00",
+          "heure": "17:15",
+          "puissance_kw": 0.26
+        },
+        {
+          "timestamp": "2026-12-31 17:30:00",
+          "heure": "17:30",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-31 17:45:00",
+          "heure": "17:45",
+          "puissance_kw": 0.0
+        },
+        {
+          "timestamp": "2026-12-31 18:00:00",
+          "heure": "18:00",
+          "puissance_kw": 0.0
         }
       ]
     }
